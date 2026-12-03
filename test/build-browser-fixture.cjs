@@ -18,5 +18,7 @@ const recovery=path.join(out,'anime','recovery','ep-71');fs.mkdirSync(recovery,{
 fs.copyFileSync(path.join(__dirname,'browser/episode-recovery.html'),path.join(recovery,'index.html'));
 const next=path.join(out,'anime','recovery','ep-72');fs.mkdirSync(next,{recursive:true});
 fs.copyFileSync(path.join(__dirname,'browser/episode-recovery.html'),path.join(next,'index.html'));
+const easyList=path.join(out,'anime','easylist','ep-73');fs.mkdirSync(easyList,{recursive:true});
+fs.copyFileSync(path.join(__dirname,'browser/easylist.html'),path.join(easyList,'index.html'));
 fs.writeFileSync(path.join(out,'shield-probe.js'),'window.shieldProbe=(window.shieldProbe||0)+1;');
 console.log('Fixture: '+out+' (serve only on 127.0.0.1)');

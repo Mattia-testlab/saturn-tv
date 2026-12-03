@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Saturn TV · aggiornamento EasyList</title>
+</head>
+<body>
+<aside id="sponsor" class="fixture-sponsor">Riquadro pubblicitario</aside>
+<aside id="exception" class="fixture-exception">Eccezione della lista italiana</aside>
+<section id="player" class="fixture-sponsor"><video controls></video></section>
+<section id="survey" class="fixture-sponsor"><form><input type="search"></form></section>
+<section id="late" class="fixture-sponsor">Riquadro con un controllo aggiunto dopo</section>
+<ul id="results"></ul>
+<script>
+(async () => {
+ const check = (text, ok) => {
+  const item = document.createElement('li');
+  item.textContent = (ok ? 'PASS — ' : 'FAIL — ') + text;
+  document.getElementById('results').appendChild(item);
+ };
+ const isHidden = id => getComputedStyle(document.getElementById(id)).display === 'none';
+ const pause = () => new Promise(resolve => setTimeout(resolve,25));
+ for (let attempt=0;attempt<80&&!localStorage.getItem('saturn-easylist-italy-v1');attempt++) await pause();
+ check('Le due liste arrivano in background', !!localStorage.getItem('saturn-easylist-v1') && !!localStorage.getItem('saturn-easylist-italy-v1'));
+ check('Il riquadro pubblicitario sparisce', isHidden('sponsor'));
+ check('Una lista può applicare un’eccezione all’altra', !isHidden('exception'));
+ check('Il video rimane visibile', !isHidden('player'));
+ check('Il modulo di ricerca rimane visibile', !isHidden('survey'));
+ document.getElementById('late').appendChild(document.createElement('button'));
+ await pause();
+ check('Un controllo aggiunto dopo rende il riquadro visibile', !isHidden('late'));
+ const blocked = await fetch('https://fixture-collector.net/beacon').then(()=>false,()=>true);
+ check('La nuova regola blocca la richiesta pubblicitaria', blocked);
+ const allowed = await fetch('https://fixture-collector.net/info').then(()=>true,()=>false);
+ check('L’eccezione lascia passare un URL sullo stesso dominio', allowed);
+ __saturnTV.actions.autoOverlay();
+ check('Disattivare gli overlay ripristina la pagina', !isHidden('sponsor'));
+ __saturnTV.actions.autoOverlay();
+})();
+</script>
+</body>
+</html>

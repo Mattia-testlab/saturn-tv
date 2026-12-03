@@ -15,6 +15,7 @@ function fixture(host='www.animesaturn.net',child=false,options={}){
  const win={document:doc,Node:El,URL,Promise,innerWidth:1280,innerHeight:720,location:{hostname:host,href:'https://'+host+(options.path||'/'),replace(url){changes.push(['replace',url]);},assign(url){changes.push(['navigate',url]);},reload(){changes.push(['reload']);}},localStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},sessionStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},open(){changes.push(['open']);return 1;},fetch(input){changes.push(['fetch',input]);return Promise.resolve('ok');},setTimeout(){},addEventListener(k,f){events[k]=f;},MouseEvent:function(type,data){this.type=type;Object.assign(this,data);}};
  win.top=child?{}:win;win.parent=parent;if(options.fetch)win.fetch=options.fetch;if(options.observer)win.MutationObserver=options.observer;
  if(options.noBody)doc.body=null;
+ if(options.readyState)doc.readyState=options.readyState;
  const api=install(win);sent.length=0;
  function key(code,target){let stopped=false;events.keydown({keyCode:code,target:target||doc.activeElement,preventDefault(){stopped=true;},stopImmediatePropagation(){}});return stopped;}
  function message(data,origin='https://www.animesaturn.net',source=parent){events.message({data:{saturnTV:1,...data},origin,source});}
@@ -450,7 +451,7 @@ test('document-start boot waits for head and body before mounting episode UI',()
   observe(){}
   disconnect(){this.disconnected=true;}
  }});
- assert.equal(f.api.version,'0.9.13');
+ assert.equal(f.api.version,require('../package.json').version);
  f.doc.head=new f.El('head');
  observers[0].callback();
  assert.equal(f.doc.head.children[0].id,'saturn-episode-policy');
@@ -490,4 +491,144 @@ test('a late iframe load rejects stale and foreign replies and restores the remo
  assert.notEqual(f.doc.activeElement,frame);
  assert.equal(f.key(406),true);
  assert.equal(f.doc.activeElement.getAttribute('data-saturn-action'),'adShortcut');
+});
+
+const easySource='https://easylist.to/easylist/easylist.txt';
+const italySource='https://easylist-downloads.adblockplus.org/easylistitaly.txt';
+const easyKey='saturn-easylist-v1';
+const italyKey='saturn-easylist-italy-v1';
+const easyFeed=lines=>({ok:true,text:()=>Promise.resolve('[Adblock Plus 2.0]\n! Version: 202612030001\n'+lines.join('\n'))});
+const drainUpdates=()=>new Promise(setImmediate);
+
+test('daily EasyList downloads check URL, type, scope and exceptions while preserving media',async()=>{
+ const networkRules=[
+  '||tracker-source.net/ads/collector^$xmlhttprequest,third-party',
+  '||tracker-source.net^$xmlhttprequest',
+  '||tracker-source.net/redirect^$popup',
+  '||tracker-source.net/frame^$subdocument',
+  '||animesaturn.net/assets/ad.js^$script,domain=animesaturn.net',
+  '||animesaturn.net^$script',
+  '||www.animesaturn.net/assets/other.js|$script,domain=unrelated-site.net',
+  '||unsupported-ads.net^$rewrite=abp-resource:blank-js',
+  '||cdn.jwplayer.com^',
+  '||captcha-source.net^$domain=~animesaturn.net'
+ ];
+ const italyRules=['@@||tracker-source.net/ads/collector-good^$xmlhttprequest,domain=animesaturn.net',
+  '@@||tracker-source.net/media/api|$xmlhttprequest'];
+ const downloads=[];
+ function fetch(url){
+  if(url===easySource || url===italySource){
+   downloads.push(url);
+   return Promise.resolve(easyFeed(url===easySource?networkRules:italyRules));
+  }
+  return Promise.resolve('passa');
+ }
+ const f=fixture(undefined,false,{readyState:'complete',fetch});
+ await drainUpdates();
+ assert.deepEqual(downloads,[easySource,italySource]);
+ assert.ok(JSON.parse(f.storage.get(easyKey)).lines.includes(networkRules[0]));
+ assert.ok(JSON.parse(f.storage.get(italyKey)).lines.includes(italyRules[0]));
+ await assert.rejects(f.win.fetch('https://tracker-source.net/ads/collector?video=1'),/pubblicitaria/);
+ for(const url of [
+  'https://tracker-source.net/ads/collector-good',
+  'https://tracker-source.net/media/api',
+  'https://tracker-source.net/master.m3u8?episode=71',
+  'https://cdn.jwplayer.com/site.js',
+  'https://unsupported-ads.net/file',
+  'https://captcha-source.net/file',
+  'https://cdn.saturncdn.net/video-api'
+ ])assert.equal(await f.win.fetch(url),'passa',url);
+ const holder=new f.El('div');
+ function append(tag,url){const el=new f.El(tag);el.setAttribute('src',url);holder.appendChild(el);return holder.children.includes(el);}
+ assert.equal(append('script','/assets/ad.js?episode=71'),false);
+ assert.equal(append('script','/assets/ad.js-extra'),true);
+ assert.equal(append('script','/assets/other.js'),true);
+ assert.equal(append('iframe','https://tracker-source.net/frame'),false);
+ assert.equal(append('script','https://tracker-source.net/frame'),true);
+ assert.equal(f.win.open('https://tracker-source.net/redirect'),null);
+ assert.equal(f.api.easyListPopups,1);
+ const cached=fixture(undefined,false,{readyState:'complete',storage:f.storage,fetch});
+ await drainUpdates();
+ assert.deepEqual(downloads,[easySource,italySource]);
+ await assert.rejects(cached.win.fetch('https://tracker-source.net/ads/collector'),/pubblicitaria/);
+ cached.api.enabled=false;
+ assert.equal(await cached.win.fetch('https://tracker-source.net/ads/collector'),'passa');
+ assert.equal(cached.win.open('https://tracker-source.net/redirect'),1);
+});
+
+test('an oversized response, invalid response, and offline refresh preserve independent snapshots',async()=>{
+ const snapshot=JSON.stringify({updatedAt:123,lines:['||cached-list.net^$xmlhttprequest']});
+ const storage=[[easyKey,snapshot],[italyKey,snapshot]];
+ const attempts=[];
+ let readOversized=false;
+ const f=fixture(undefined,false,{readyState:'complete',storage,fetch(url){
+  if(url===easySource){
+   attempts.push(url);
+   return Promise.resolve({ok:true,headers:{get:()=>String(7*1024*1024)},text(){
+    readOversized=true;
+    return Promise.resolve('');
+   }});
+  }
+  if(url===italySource){
+   attempts.push(url);
+   return Promise.resolve({ok:true,text:()=>Promise.resolve('<html>Errore</html>')});
+  }
+  return Promise.resolve('ok');
+ }});
+ await drainUpdates();
+ assert.equal(readOversized,false);
+ assert.equal(f.storage.get(easyKey),snapshot);
+ assert.equal(f.storage.get(italyKey),snapshot);
+ assert.equal(JSON.parse(f.storage.get(easyKey+'-check')).failed,true);
+ const cached=fixture(undefined,false,{readyState:'complete',storage:f.storage,fetch(url){
+  if(url===easySource||url===italySource)attempts.push(url);
+  return Promise.reject(new Error('offline'));
+ }});
+ await drainUpdates();
+ assert.deepEqual(attempts,[easySource,italySource]);
+ await assert.rejects(cached.win.fetch('https://cached-list.net/tag'),/pubblicitaria/);
+ cached.storage.set(easyKey+'-check',JSON.stringify({at:Date.now()-3600001,failed:true}));
+ const retry=fixture(undefined,false,{readyState:'complete',storage:cached.storage,fetch(url){
+  if(url===easySource||url===italySource)attempts.push(url);
+  return Promise.reject(new Error('offline'));
+ }});
+ await drainUpdates();
+ assert.deepEqual(attempts,[easySource,italySource,easySource]);
+ assert.equal(retry.storage.get(easyKey),snapshot);
+});
+
+test('a later successful refresh replaces old EasyList rules without a new app version',async()=>{
+ const yesterday=Date.now()-86400001;
+ const first={updatedAt:yesterday,lines:['||old-collector.net^$xmlhttprequest']};
+ const storage=[[easyKey,JSON.stringify(first)],[easyKey+'-check',JSON.stringify({at:yesterday,failed:false})],
+  [italyKey+'-check',JSON.stringify({at:Date.now(),failed:false})]];
+ let deliver;
+ const response=new Promise(resolve=>{deliver=resolve;});
+ const downloads=[];
+ const f=fixture(undefined,false,{readyState:'complete',storage,fetch(url){
+  if(url===easySource||url===italySource){downloads.push(url);return response;}
+  return Promise.resolve('ok');
+ }});
+ await assert.rejects(f.win.fetch('https://old-collector.net/beacon'),/pubblicitaria/);
+ assert.equal(await f.win.fetch('https://new-collector.net/beacon'),'ok');
+ deliver(easyFeed(['||new-collector.net^$xmlhttprequest']));
+ await drainUpdates();
+ assert.deepEqual(downloads,[easySource]);
+ assert.equal(await f.win.fetch('https://old-collector.net/beacon'),'ok');
+ await assert.rejects(f.win.fetch('https://new-collector.net/beacon'),/pubblicitaria/);
+ assert.equal(f.api.version,require('../package.json').version);
+});
+
+test('the official player accepts and retains EasyList updates only from the trusted parent',async()=>{
+ const payload={type:'easyList',index:0,snapshot:{updatedAt:123,lines:['||child-ad.net/pixels^$xmlhttprequest,domain=play.saturncdn.net']}};
+ const f=fixture('play.saturncdn.net',true);
+ f.message(payload,'https://impostor.net');
+ f.message(payload,'https://www.animesaturn.net',{});
+ assert.equal(await f.win.fetch('https://child-ad.net/pixels'),'ok');
+ f.message(payload);
+ await assert.rejects(f.win.fetch('https://child-ad.net/pixels'),/pubblicitaria/);
+ const next=fixture('play.saturncdn.net',true,{storage:f.storage});
+ await assert.rejects(next.win.fetch('https://child-ad.net/pixels'),/pubblicitaria/);
+ f.message({type:'settings',enabled:false,autoOverlay:true});
+ assert.equal(await f.win.fetch('https://child-ad.net/pixels'),'ok');
 });

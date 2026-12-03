@@ -20,13 +20,13 @@ async function main() {
       socket.addEventListener('open', resolve, {once:true});
       socket.addEventListener('error', reject, {once:true});
     });
-    await runSamsungChecks(socket);
+    await runSamsungChecks(socket,manifest.version);
   } finally {
     socket.close();
   }
 }
 
-async function runSamsungChecks(socket) {
+async function runSamsungChecks(socket, version) {
   let nextId = 0;
   const pending = new Map();
   socket.addEventListener('message', ({data}) => {
@@ -94,6 +94,25 @@ async function runSamsungChecks(socket) {
               typeof event.data?.fixtureFullscreen === 'boolean') window.fixtureFullscreen = event.data.fixtureFullscreen;
         });
       }
+      if (location.pathname.startsWith('/anime/easylist/')) {
+        localStorage.removeItem('saturn-easylist-v1');
+        localStorage.removeItem('saturn-easylist-v1-check');
+        localStorage.removeItem('saturn-easylist-italy-v1');
+        localStorage.removeItem('saturn-easylist-italy-v1-check');
+        const header = '[Adblock Plus 2.0]\\n! Version: 202612030001\\n';
+        const globalRules = [
+          'animesaturn.net##.fixture-sponsor', 'animesaturn.net##.fixture-exception',
+          '||fixture-collector.net^$xmlhttprequest'
+        ];
+        const localRules = [
+          'animesaturn.net#@#.fixture-exception',
+          '@@||fixture-collector.net/info|$xmlhttprequest'
+        ];
+        window.fetch = url => Promise.resolve(new Response(
+          url === 'https://easylist.to/easylist/easylist.txt' ? header + globalRules.join('\\n') :
+          url === 'https://easylist-downloads.adblockplus.org/easylistitaly.txt' ? header + localRules.join('\\n') : 'ok'
+        ));
+      }
       ${source}
     }
   `});
@@ -115,10 +134,11 @@ async function runSamsungChecks(socket) {
     await waitFor("document.activeElement?.dataset.saturnAction === 'adShortcut'");
     await evaluate("document.querySelector('[data-saturn-action=nextEpisode]').focus()");
     await remoteKey(13, 'Enter');
-    await waitFor("location.pathname === '/anime/recovery/ep-72/' && window.__saturnTV.version === '0.9.13'");
+    await waitFor(`location.pathname === '/anime/recovery/ep-72/' && window.__saturnTV.version === ${JSON.stringify(version)}`);
     console.log('Telecomando Samsung · Indietro da fullscreen, Blu, OK e puntata successiva');
 
     const suite = [
+      ['/anime/easylist/ep-73/',9],
       ['/anime/test/ep-71/',6],
       ['/bridge.html',7],
       ['/',20]
