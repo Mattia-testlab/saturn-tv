@@ -14,6 +14,7 @@ function fixture(host='www.animesaturn.net',child=false,options={}){
  const parent={postMessage(data,origin){sent.push({data,origin});}};
  const win={document:doc,Node:El,URL,Promise,innerWidth:1280,innerHeight:720,location:{hostname:host,href:'https://'+host+(options.path||'/'),replace(url){changes.push(['replace',url]);},assign(url){changes.push(['navigate',url]);},reload(){changes.push(['reload']);}},localStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},sessionStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},open(){changes.push(['open']);return 1;},fetch(input){changes.push(['fetch',input]);return Promise.resolve('ok');},setTimeout(){},addEventListener(k,f){events[k]=f;},MouseEvent:function(type,data){this.type=type;Object.assign(this,data);}};
  win.top=child?{}:win;win.parent=parent;if(options.fetch)win.fetch=options.fetch;if(options.observer)win.MutationObserver=options.observer;
+ if(options.noBody)doc.body=null;
  const api=install(win);sent.length=0;
  function key(code,target){let stopped=false;events.keydown({keyCode:code,target:target||doc.activeElement,preventDefault(){stopped=true;},stopImmediatePropagation(){}});return stopped;}
  function message(data,origin='https://www.animesaturn.net',source=parent){events.message({data:{saturnTV:1,...data},origin,source});}
@@ -319,11 +320,15 @@ test('downloaded ad rules extend the filter and a failed refresh keeps the last 
  assert.equal(f.storage.get(key),'["new-ad.com"]');
  for(const href of ['https://cdn.new-ad.com/ad.js','https://aqle3.com/btag.min.js'])await assert.rejects(f.win.fetch(href),/pubblicitaria/);
  assert.equal(await f.win.fetch('https://new-ad.com.fake.net/video'),'allowed');
- for(const fail of [()=>Promise.reject(new Error('offline')),()=>Promise.resolve({ok:true,text:()=>Promise.resolve('{"schema":1,"domains":["saturncdn.net"]}')})]){
+ const invalidLists=['saturncdn.net','jwplayer.com','google.com','cloudflare.com'].map(domain=>
+  ()=>Promise.resolve({ok:true,text:()=>Promise.resolve(JSON.stringify({schema:1,domains:[domain]}))}));
+ for(const fail of [()=>Promise.reject(new Error('offline')),...invalidLists]){
   const cached=fixture(undefined,false,{storage:[[key,f.storage.get(key)]],fetch:(url)=>url===listUrl?fail():Promise.resolve('allowed')});
   await new Promise(setImmediate);assert.equal(cached.storage.get(key),'["new-ad.com"]');
   await assert.rejects(cached.win.fetch('https://new-ad.com/ad.js'),/pubblicitaria/);
   assert.equal(await cached.win.fetch('https://play.saturncdn.net/player.js'),'allowed');
+  assert.equal(await cached.win.fetch('https://cdn.jwplayer.com/player.js'),'allowed');
+  assert.equal(await cached.win.fetch('https://www.google.com/recaptcha/api.js'),'allowed');
  }
 });
 test('player uses validated ad domains only from the trusted parent',async()=>{
@@ -436,4 +441,53 @@ test('player iframe supports playback without permission to open windows or navi
  f.doc.body.appendChild(frame);
  assert.equal(frame.getAttribute('sandbox'),'allow-scripts allow-same-origin allow-presentation');
  assert.equal(frame.hasAttribute('allowfullscreen'),true);
+});
+
+test('document-start boot waits for head and body before mounting episode UI',()=>{
+ const observers=[];
+ const f=fixture(undefined,false,{path:'/anime/test/ep-71',noBody:true,observer:class {
+  constructor(callback){this.callback=callback;observers.push(this);}
+  observe(){}
+  disconnect(){this.disconnected=true;}
+ }});
+ assert.equal(f.api.version,'0.9.13');
+ f.doc.head=new f.El('head');
+ observers[0].callback();
+ assert.equal(f.doc.head.children[0].id,'saturn-episode-policy');
+ assert.equal(observers[0].disconnected,true);
+ f.doc.body=new f.El('body');
+ f.docEvents.DOMContentLoaded();
+ assert.ok(f.doc.body.children.some(el=>el.id==='saturn-pointer'));
+});
+
+test('a late iframe load rejects stale and foreign replies and restores the remote after two seconds',()=>{
+ const f=fixture(undefined,false,{path:'/anime/test/ep-71'});
+ const messages=[],timers=new Map();
+ let timer=0;
+ f.win.setTimeout=(callback,delay)=>{timers.set(++timer,{callback,delay});return timer;};
+ f.win.clearTimeout=id=>timers.delete(id);
+ const frame=new f.El('iframe');
+ frame.id='watch-iframe';
+ frame.setAttribute('src','https://play.saturncdn.net/embed/71');
+ frame.contentWindow={postMessage(data){messages.push(data);}};
+ f.doc.querySelector=selector=>selector==='iframe#watch-iframe'?frame:null;
+ f.doc.body.appendChild(frame);
+ frame.focus();
+ f.docEvents.load({target:frame});
+ const first=messages.find(item=>item.type==='probe');
+ f.message({type:'probeReply',id:first.id},'https://play.saturncdn.net',frame.contentWindow);
+ assert.ok(!Array.from(timers.values()).some(item=>item.delay===2000));
+
+ f.docEvents.load({target:frame});
+ const next=messages.filter(item=>item.type==='probe').at(-1);
+ f.message({type:'probeReply',id:first.id},'https://play.saturncdn.net',frame.contentWindow);
+ f.message({type:'probeReply',id:next.id},'https://ads.example.org',frame.contentWindow);
+ f.message({type:'probeReply',id:next.id},'https://play.saturncdn.net',{});
+ Array.from(timers.values()).find(item=>item.delay===2000).callback();
+ assert.equal(f.doc.activeElement.getAttribute('data-saturn-action'),'retryPlayer');
+ assert.ok(barButtons(f).some(button=>button.textContent==='Torna a Saturn TV'));
+ assert.equal(f.key(10009),true);
+ assert.notEqual(f.doc.activeElement,frame);
+ assert.equal(f.key(406),true);
+ assert.equal(f.doc.activeElement.getAttribute('data-saturn-action'),'adShortcut');
 });

@@ -1,10 +1,21 @@
 <!doctype html><html lang="it"><meta charset="utf-8"><title>Controlli originali di prova</title>
 <style>body{margin:0;background:#17222d;color:white;font:22px sans-serif}#play{position:fixed;left:40%;top:45%;width:20%;height:10%;font:inherit}#seek{position:fixed;left:10%;width:80%;top:70%;height:28px;background:#8cdeff}#result{position:fixed;left:20px;top:20px}</style>
 <div id="result">Player del sito simulato</div><button id="play" class="jw-icon-playback">Play del sito</button><div id="seek" role="slider" tabindex="0" aria-label="Timeline del sito"></div>
+<button id="site-fullscreen" class="jw-icon-fullscreen" type="button" style="position:fixed;top:80px;left:20px;width:180px;height:48px">Schermo intero</button>
 <script>Object.defineProperty(window,'jwplayer',{get(){throw Error('Il modulo non deve chiamare il provider');}});</script><script src="saturn-bridge-test.js"></script>
 <script>
 let plays=0,seek=-1,moves=0;function report(){parent.postMessage({classicTest:1,plays,seek,moves,version:window.__saturnTV.version},'http://127.0.0.1:8766');}
-play.onclick=()=>{plays++;document.getElementById('result').textContent='Play originale ricevuto';report();};
+play.onclick=()=>{
+ plays++;
+ document.getElementById('result').textContent='Play originale ricevuto';
+ report();
+ if(new URLSearchParams(location.search).has('redirect'))location.replace('http://127.0.0.1:8766/redirect-blank.html');
+};
+document.getElementById('site-fullscreen').onclick=()=>{
+ const active=document.body.classList.toggle('jw-flag-fullscreen');
+ document.dispatchEvent(new Event('fullscreenchange'));
+ parent.postMessage({fixtureFullscreen:active},'http://127.0.0.1:8766');
+};
 document.getElementById('seek').addEventListener(window.PointerEvent?'pointerdown':'mousedown',e=>{if(window.PointerEvent)e.currentTarget.setPointerCapture(e.pointerId);let r=e.currentTarget.getBoundingClientRect();seek=(e.clientX-r.left)/r.width;report();});
 document.addEventListener('mousemove',()=>{moves++;report();});
 window.addEventListener('message',e=>{if(e.origin==='http://127.0.0.1:8766'&&e.source===parent&&e.data.classicTest==='status')report();});report();

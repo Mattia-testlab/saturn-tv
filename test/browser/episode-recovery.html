@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Saturn TV · recupero lettore</title>
+<style>
+body { background:#101820; color:white; }
+iframe { border:0; }
+.cover { position:fixed; inset:0; width:100%; height:100%; z-index:2147483647; background:white; }
+#watch-iframe { position:absolute; inset:0; width:100%; height:100%; z-index:1; }
+#results { position:relative; z-index:2; pointer-events:none; }
+</style>
+<script>
+localStorage.setItem('saturn-ad-domains-v1', JSON.stringify(['fixture-ads.net']));
+localStorage.removeItem('saturn-ad-domains-v1-checked');
+window.fetch = () => Promise.reject(new TypeError('GitHub offline nel banco'));
+</script>
+<script src="/saturn-bridge-test.js"></script>
+</head>
+<body>
+<iframe id="watch-iframe" src="http://localhost:8766/player.html?redirect" title="Lettore di prova" allowfullscreen></iframe>
+<a href="/anime/recovery/ep-72/">Puntata successiva</a>
+<ul id="results"></ul>
+<script>
+if (location.pathname.endsWith('/ep-71/')) (async () => {
+ const frame = document.getElementById('watch-iframe');
+ const results = document.getElementById('results');
+ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+ const check = (text, ok) => {
+  const item = document.createElement('li');
+  item.textContent = (ok ? 'PASS — ' : 'FAIL — ') + text;
+  results.appendChild(item);
+ };
+ const key = code => {
+  (document.activeElement || window).dispatchEvent(new KeyboardEvent('keydown', {
+   keyCode:code, bubbles:true, cancelable:true
+  }));
+ };
+ const onLoad = () => new Promise(resolve => frame.addEventListener('load', resolve, {once:true}));
+ try {
+  await new Promise(resolve => window.addEventListener('load', resolve, {once:true}));
+  const empty = document.createElement('iframe');
+  empty.className = 'cover';
+  document.body.appendChild(empty);
+  const inline = document.createElement('iframe');
+  inline.className = 'cover';
+  inline.srcdoc = '<input autofocus>';
+  document.body.appendChild(inline);
+  const placeholder = document.createElement('iframe');
+  document.body.appendChild(placeholder);
+  const ad = document.createElement('script');
+  ad.src = 'https://sub.fixture-ads.net/advert.js';
+  document.head.appendChild(ad);
+  await sleep(100);
+  check('Iframe vuoto sovrapposto rimosso', !empty.isConnected);
+  check('Iframe srcdoc sovrapposto rimosso', !inline.isConnected);
+  check('Iframe vuoto senza sovrapposizione conservato', placeholder.isConnected);
+  check('Lista salvata attiva con GitHub offline', !ad.isConnected);
+
+  const redirected = onLoad();
+  frame.focus();
+  frame.contentWindow.postMessage({saturnTV:1,type:'click',x:innerWidth/2,y:innerHeight/2},'http://localhost:8766');
+  await redirected;
+  check('Play originale apre la schermata bianca simulata', frame.contentDocument?.title === 'Schermata bianca simulata');
+  check('Il riquadro ha preso il focus', document.activeElement === frame);
+  await sleep(2100);
+  check('Il telecomando torna su Riprova lettore', document.activeElement?.dataset.saturnAction === 'retryPlayer');
+  key(10009);
+  check('Indietro chiude la barra senza restituire il focus al riquadro', !document.getElementById('saturn-toolbar') && document.activeElement !== frame);
+  key(406);
+  const retry = document.querySelector('[data-saturn-action=retryPlayer]');
+  check('Blu offre Riprova lettore e Torna a Saturn TV', !!retry && !!document.querySelector('[data-saturn-action=home]'));
+  const reloaded = onLoad();
+  retry.click();
+  await reloaded;
+  check('Riprova riapre l’URL originale nella stessa puntata', frame.getAttribute('src') === 'http://localhost:8766/player.html?redirect' && frame.contentDocument === null);
+  frame.focus();
+  await sleep(2100);
+  check('Il lettore ufficiale risponde e mantiene il focus', document.activeElement === frame);
+ } catch (error) {
+  check(error.message, false);
+ } finally {
+  document.body.dataset.testDone = 'true';
+ }
+})();
+</script>
+</body>
+</html>

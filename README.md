@@ -1,3 +1,48 @@
+# Candidata 0.9.13 — filtro all’avvio e recupero del telecomando
+
+TizenBrew avvia il filtro all’inizio della pagina. Nelle puntate, il modulo
+limita gli script e gli iframe esterni, protegge il lettore originale e toglie
+gli iframe estranei a schermo intero, inclusi quelli vuoti o con `srcdoc`.
+
+- **Indietro** chiude un annuncio separabile oppure esce dal fullscreen del
+  video. Se un redirect interno trattiene il telecomando, la barra riprende il
+  focus dopo due secondi senza risposta dal lettore.
+- **Blu** apre la barra. **Riprova lettore** riapre il lettore della puntata in
+  corso. **Torna a Saturn TV** apre la home del sito. Per una finestra aperta
+  fuori da TizenBrew, usa **Home → TizenBrew** sul telecomando.
+- La lista in [ad-domains.json](ad-domains.json) include sei domini già osservati
+  con regole di blocco del dominio in [EasyList](https://easylist.to/easylist/easylist.txt).
+  Con lo user-agent Samsung, nelle puntate Black Clover 50 e 51 l’HTML caricava
+  `aqle3.com` nella pagina e `acscdn.com` nel lettore. Il filtro conserva
+  sia i domini integrati sia l’ultima lista valida se GitHub è irraggiungibile.
+- Come opzione, sulle Samsung si può usare **Impostazioni → Rete → Stato rete
+  → Impostazioni IP → Impostazione DNS → Inserisci manualmente**. Il DNS
+  pubblico predefinito di AdGuard è `94.140.14.14`. Il DNS filtra per dominio.
+  La gestione dei riquadri e del telecomando rimane nel modulo.
+  [Istruzioni AdGuard per Samsung Smart TV](https://adguard-dns.io/en/public-dns.html#samsung-smart-tv)
+
+### Simulazione Samsung 2021
+
+Avvia il banco locale a porta 8766 come indicato in **Verifica**. Apri Chrome
+con un profilo temporaneo dedicato e la porta DevTools locale 9266. Da macOS,
+partendo dalla directory del progetto:
+
+```sh
+mkdir -p work
+profile="$(mktemp -d "$PWD/work/saturn-chrome.XXXXXX")"
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  --user-data-dir="$profile" --headless --remote-debugging-address=127.0.0.1 \
+  --remote-debugging-port=9266 about:blank
+```
+
+In un altro terminale, esegui `node test/samsung-browser.cjs` con Node 22 o
+successivo. Il banco simula il profilo Samsung Tizen 6.0 a 1920×1080 e
+l’iniezione prima di `head` e `body`. Verifica il redirect su schermata bianca
+tre volte, l’uscita dal fullscreen del player simulato, i tasti Samsung e il
+passaggio alla puntata successiva.
+Il motore è quello del Chrome installato sul Mac. Il collaudo sul firmware
+della UE50AU9070UXZT e il tag stabile restano passaggi separati.
+
 # Correzione 0.9.12 — Play nel lettore originale
 
 Il filtro rimuove il riquadro trasparente che intercetta Play anche dentro il lettore. Il browser isola il lettore incorporato, permettendogli di eseguire il suo codice e riprodurre il video, e applica restrizioni sulle nuove finestre e sulla navigazione della pagina principale.
@@ -192,7 +237,7 @@ L’audio del browser di prova è silenziato; non si dichiara verificato l’asc
 Anche le scorciatoie della barra 0.9.1 hanno avviato il video originale (readyState 4)
 e il suo fullscreen nel banco reale sul Mac. La verifica finale sulla Samsung resta necessaria.
 
-`saturn.js` e `saturn-0.9.3.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
+`saturn.js` e `saturn-0.9.13.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
 aggiornabile sono alias di compatibilità; i tag Git pubblicati restano immutati.
 L’esperimento 0.8.0 è archiviato e non è il player attivo. I file legacy sono
 conservati per consultazione e non rientrano nella suite corrente.
