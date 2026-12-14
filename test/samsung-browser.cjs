@@ -80,6 +80,8 @@ async function runSamsungChecks(socket, version) {
   await command('Page.enable');
   await command('Emulation.setDeviceMetricsOverride', {width:1920,height:1080,deviceScaleFactor:1,mobile:false});
   await command('Network.setUserAgentOverride', {userAgent});
+  await command('Page.addScriptToEvaluateOnNewDocument',{source:
+    "Object.defineProperty(window,'navigation',{value:undefined,configurable:true});"});
   const source = await fs.readFile(path.join(__dirname, '.browser/saturn-bridge-test.js'), 'utf8');
   // Standard TizenBrew launch can inject after loading, including on a cold CDN cache.
   await command('Page.navigate',{url:origin+'/redirect-blank.html'});
@@ -175,6 +177,33 @@ async function runSamsungChecks(socket, version) {
     await remoteKey(406, 'ColorF3Blue');
     await waitFor("document.activeElement?.dataset.saturnAction === 'adShortcut'");
     console.log('Ripresa · copertura trasparente, iframe tardivo e telecomando');
+
+    assert.equal(await evaluate("typeof window.navigation"),'undefined');
+    await remoteKey(10009,'BrowserBack');
+    await evaluate(`(() => {
+      const frame=document.getElementById('watch-iframe');
+      frame.focus();
+      window.addEventListener('message',e=>{
+        if(e.source===frame.contentWindow && e.data?.fixtureStalled)window.fixtureStalled=true;
+      });
+      frame.contentWindow.postMessage({fixtureStall:true},'http://localhost:8766');
+    })()`);
+    await waitFor('window.fixtureStalled && document.activeElement.id==="watch-iframe"');
+    await remoteKey(406,'ColorF3Blue');
+    await remoteKey(10009,'BrowserBack');
+    await waitFor("document.activeElement?.dataset.saturnAction==='retryPlayer'");
+    await remoteKey(13,'Enter');
+    await waitFor("!document.getElementById('saturn-toolbar')");
+    await evaluate(`(() => {
+      const layer=document.createElement('div');
+      layer.id='small-frame-takeover';
+      layer.style.cssText='position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;background:white';
+      layer.innerHTML='<iframe srcdoc="annuncio"></iframe>';
+      document.body.appendChild(layer);
+      layer.firstChild.focus();
+    })()`);
+    await waitFor("document.getElementById('small-frame-takeover').style.display==='none' && document.activeElement?.dataset.saturnAction==='adShortcut'");
+    console.log('Samsung senza Navigation API · tasti assorbiti, recupero automatico e annuncio con iframe piccolo');
 
     const suite = [
       ['/anime/easylist/ep-73/',9],

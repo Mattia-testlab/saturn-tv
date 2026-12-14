@@ -1,3 +1,23 @@
+# Saturn TV 0.9.18 — recupero senza tasti e ottimizzazione
+
+Se un annuncio assorbe **Blu** e **Indietro**, attendi circa quattro secondi.
+Se compare **Riprova lettore**, premi **OK**. Evita la pressione lunga di
+Indietro, che sulla TV può chiudere TizenBrew. Il recupero richiede che Saturn
+TV sia ancora attivo. Una finestra esterna a TizenBrew resta fuori dal suo controllo.
+
+- Quando il lettore ha il focus il modulo ne verifica la risposta ogni 1,5 s,
+  con 2 s di attesa. Se smette di rispondere torna alla barra. Il controllo si
+  interrompe in background o quando il focus lascia il riquadro.
+- Il filtro riconosce anche piccoli iframe dentro una copertura a schermo intero.
+  Su una pagina esterna con provenienza verificata dal sito o dal lettore,
+  il recupero tenta il ritorno automatico dopo due secondi.
+- I domini EasyList senza opzioni condividono la stessa struttura di memoria.
+  Il modulo raggruppa i cambiamenti simultanei di ciascun elemento e riduce
+  le misure del layout e gli aggiornamenti del cursore a vuoto.
+- Il banco Chrome simula il profilo Samsung Tizen 6.0 a 1920×1080 con
+  Navigation API disattivata. Verifica anche il blocco dei tasti dopo il
+  primo avvio del player senza un nuovo caricamento della pagina.
+
 # Saturn TV 0.9.17 — avvio diretto su Samsung
 
 TizenBrew apre di nuovo il sito direttamente, come nella 0.9.12. Il modulo
@@ -39,7 +59,7 @@ secondi, altrimenti il telecomando torna su **Riprova lettore**.
 La selezione di una puntata protegge anche gli eventi che precedono il clic.
 
 Premi **Indietro** per chiudere una copertura o uscire dallo schermo intero.
-Con **Blu** controlla che la barra mostri **0.9.17**. Se il lettore rimane
+Con **Blu** controlla che la barra mostri **0.9.18**. Se il lettore rimane
 bloccato, seleziona **Riprova lettore** nella barra della puntata.
 
 Il banco Samsung verifica anche il ripristino della pagina, una copertura
@@ -303,7 +323,7 @@ L’audio del browser di prova è silenziato; non si dichiara verificato l’asc
 Anche le scorciatoie della barra 0.9.1 hanno avviato il video originale (readyState 4)
 e il suo fullscreen nel banco reale sul Mac. La verifica finale sulla Samsung resta necessaria.
 
-`saturn.js` e `saturn-0.9.15.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
+`saturn.js` e `saturn-0.9.18.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
 aggiornabile sono alias di compatibilità; i tag Git pubblicati restano immutati.
 L’esperimento 0.8.0 è archiviato e non è il player attivo. I file legacy sono
 conservati per consultazione e non rientrano nella suite corrente.

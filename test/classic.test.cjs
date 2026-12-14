@@ -15,6 +15,8 @@ function fixture(host='www.animesaturn.net',child=false,options={}){
  const win={document:doc,Node:El,URL,Promise,innerWidth:1280,innerHeight:720,location:{hostname:host,href:'https://'+host+(options.path||'/'),replace(url){changes.push(['replace',url]);},assign(url){changes.push(['navigate',url]);},reload(){changes.push(['reload']);}},localStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},sessionStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);},removeItem(k){storage.delete(k);}},open(){changes.push(['open']);return 1;},fetch(input){changes.push(['fetch',input]);return Promise.resolve('ok');},setTimeout(){},addEventListener(k,f){events[k]=f;},MouseEvent:function(type,data){this.type=type;Object.assign(this,data);}};
  win.top=child?{}:win;win.parent=parent;if(options.fetch)win.fetch=options.fetch;if(options.observer)win.MutationObserver=options.observer;
  if(options.navigation)win.navigation={addEventListener(type,fn){events[type]=fn;}};
+ if(options.referrer)doc.referrer=options.referrer;
+ if(options.onTimeout)win.setTimeout=options.onTimeout;
  if(options.noBody)doc.body=null;
  if(options.readyState)doc.readyState=options.readyState;
  const api=install(win);sent.length=0;
@@ -805,4 +807,58 @@ test('new redirect domains are blocked without breaking episode navigation or hi
  meta.setAttribute('content','3; url=/anime/show/ep-3');
  f.doc.body.appendChild(meta);assert.equal(meta.parentNode,f.doc.body);
  f.api.enabled=false;assert.equal(navigate(unknown,'replace'),false);
+});
+
+test('shared plain EasyList rules preserve host-specific exceptions and official resources',async()=>{
+ const snapshot={updatedAt:Date.now(),lines:['||one-ads.net^','||two-ads.net^',
+  '@@||one-ads.net/ok|$xmlhttprequest','||animesaturn.net^']};
+ const f=fixture(undefined,false,{storage:[[easyKey,JSON.stringify(snapshot)]]});
+ assert.equal(await f.win.fetch('https://one-ads.net/ok'),'ok');
+ await assert.rejects(f.win.fetch('https://two-ads.net/ok'));
+ await assert.rejects(f.win.fetch('https://sub.one-ads.net/ad'));
+ assert.equal(await f.win.fetch('https://www.animesaturn.net/home'),'ok');
+});
+
+test('one synchronous batch of changes to the same parent needs one iframe scan',()=>{
+ let changes,scans=0;
+ const f=fixture(undefined,false,{observer:class{constructor(handler){changes=handler;}observe(){}}});
+ const target=new f.El('main');
+ target.querySelectorAll=selector=>{if(selector==='iframe')scans++;return [];};
+ changes(Array.from({length:100},(_,i)=>({type:'attributes',attributeName:i%2?'style':'class',target})));
+ assert.equal(scans,1);
+});
+
+test('a silent takeover after an acknowledged probe returns focus without remote events',()=>{
+ const f=fixture(undefined,false,{path:'/anime/test/ep-4'});
+ const frame=new f.El('iframe'),timers=new Map(),probes=[];
+ let id=0;
+ f.win.setTimeout=(fn,delay)=>{timers.set(++id,{fn,delay});return id;};
+ f.win.clearTimeout=n=>timers.delete(n);
+ function advance(delay){
+  const [key,job]=Array.from(timers).find(([,job])=>job.delay===delay);
+  timers.delete(key);job.fn();
+ }
+ frame.id='watch-iframe';
+ frame.setAttribute('src','https://play.saturncdn.net/embed/4');
+ frame.contentWindow={postMessage(data){if(data.type==='probe')probes.push(data.id);}};
+ f.doc.querySelector=s=>s==='iframe#watch-iframe'?frame:null;
+ f.doc.body.appendChild(frame);frame.focus();
+ f.docEvents.load({target:frame});
+ f.message({type:'probeReply',id:probes[0]},'https://play.saturncdn.net',frame.contentWindow);
+ advance(1500);advance(1500);
+ assert.equal(probes.length,2);
+ advance(2000);
+ assert.equal(f.doc.activeElement.getAttribute('data-saturn-action'),'retryPlayer');
+ advance(1500);
+ assert.ok(!Array.from(timers.values()).some(job=>job.delay===1500));
+});
+
+test('redirect recovery needs no key and returns only once to the verified episode',()=>{
+ const referrer='https://www.animesaturn.net/anime/test/ep-14';
+ let timeout;
+ const f=fixture('redirect-ad.net',false,{referrer,onTimeout(fn,delay){if(delay===2000)timeout=fn;}});
+ timeout();f.key(406);
+ assert.deepEqual(f.changes.filter(([action])=>action==='replace'),[['replace',referrer]]);
+ const unknown=fixture('redirect-ad.net',false,{referrer:'https://www.animesaturn.net.unknown.net/',onTimeout(){assert.fail('unrelated referrer');}});
+ assert.equal(unknown.changes.some(([action])=>action==='replace'),false);
 });
