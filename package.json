@@ -1,12 +1,12 @@
 {
   "name": "saturn-tv-prototype",
-  "version": "0.9.18",
+  "version": "0.9.19",
   "private": true,
   "description": "Prototipo sperimentale per AnimeSaturn su TizenBrew",
   "packageType": "mods",
-  "appName": "Saturn TV · player del sito · 0.9.18",
+  "appName": "Saturn TV · player del sito · 0.9.19",
   "websiteURL": "https://www.animesaturn.net/",
-  "main": "saturn-0.9.18.js",
+  "main": "saturn-0.9.19.js",
   "evaluateScriptOnDocumentStart": false,
   "keys": [
     "ColorF2Yellow",

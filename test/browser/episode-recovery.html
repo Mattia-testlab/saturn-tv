@@ -57,11 +57,14 @@ if (location.pathname.endsWith('/ep-71/')) (async () => {
   check('Iframe vuoto senza sovrapposizione conservato', placeholder.isConnected);
   check('Lista salvata attiva con GitHub offline', !ad.isConnected);
 
-  const redirected = onLoad();
   frame.focus();
   frame.contentWindow.postMessage({saturnTV:1,type:'click',x:innerWidth/2,y:innerHeight/2},'http://localhost:8766');
+  await sleep(120);
+  check('Play non attiva il clic pubblicitario',frame.contentDocument===null);
+  const redirected=onLoad();
+  frame.contentWindow.postMessage({fixtureRedirect:true},'http://localhost:8766');
   await redirected;
-  check('Play originale apre la schermata bianca simulata', frame.contentDocument?.title === 'Schermata bianca simulata');
+  check('Redirect separato apre la schermata bianca simulata', frame.contentDocument?.title === 'Schermata bianca simulata');
   check('Il riquadro ha preso il focus', document.activeElement === frame);
   await sleep(2100);
   check('Il telecomando torna su Riprova lettore', document.activeElement?.dataset.saturnAction === 'retryPlayer');

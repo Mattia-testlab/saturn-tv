@@ -138,7 +138,7 @@ async function runSamsungChecks(socket, version) {
   try {
     const episode = '/anime/recovery/ep-71/';
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const checks = await checkResults(episode, 11);
+      const checks = await checkResults(episode, 12);
       assert.deepEqual(await evaluate('({documentStart:window.fixtureDocumentStart,width:innerWidth,height:innerHeight,userAgent:navigator.userAgent})'),
         {documentStart:true,width:1920,height:1080,userAgent});
       console.log(`Recupero Samsung ${attempt}/3 · ${checks} controlli superati`);

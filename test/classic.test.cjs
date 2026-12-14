@@ -115,11 +115,13 @@ test('episode navigation uses real adjacent links from the current series',()=>{
 test('speed preferences and filter state use the existing storage keys',()=>{
  const f=fixture();f.api.actions.speed();assert.equal(JSON.parse(f.storage.get('saturn-speed')),700);f.api.actions.autoOverlay();assert.equal(f.storage.get('saturn-auto-overlay'),'0');f.api.actions.filter();assert.equal(f.storage.get('saturn-disabled'),'1');assert.deepEqual(f.changes.at(-1),['reload']);
 });
-test('quick Play/fullscreen controls click only the original UI, never a provider API',()=>{
+test('quick Play uses native video and fullscreen still uses the original control',()=>{
  const f=fixture('play.saturncdn.net',true),received=[];let apiCalls=0;f.win.jwplayer=()=>{apiCalls++;throw Error('Not allowed');};
  const control={tagName:'DIV',getAttribute(k){return k==='role'?'button':null;},getBoundingClientRect(){return{left:20,top:30,width:40,height:20};},dispatchEvent(e){received.push(e.type);}};
- f.doc.querySelector=selector=>/jw-icon/.test(selector)?control:null;
- f.message({type:'uiControl',action:'toggleVideo'});f.message({type:'uiControl',action:'fullscreen'});assert.equal(apiCalls,0);assert.equal(received.filter(t=>t==='click').length,2);assert.equal(f.sent.filter(m=>m.data.type==='controlResult'&&m.data.found).length,2);
+ let plays=0;
+ const video={paused:true,play(){plays++;}};
+ f.doc.querySelector=selector=>selector==='video'?video:/jw-icon/.test(selector)?control:null;
+ f.message({type:'uiControl',action:'toggleVideo'});f.message({type:'uiControl',action:'fullscreen'});assert.equal(apiCalls,0);assert.equal(plays,1);assert.equal(received.filter(t=>t==='click').length,1);assert.equal(f.sent.filter(m=>m.data.type==='playResult'&&m.data.success).length,1);
  received.length=0;f.message({type:'uiControl',action:'toggleVideo'},'https://evil.test');assert.equal(received.length,0);
 });
 test('overlay hiding and undo protect every element inside the original player',()=>{
@@ -210,13 +212,13 @@ test('remote media keys forward toggleVideo to player iframe',()=>{
  f.key(415);// MediaPlay
  assert.equal(sent.length,1);assert.equal(sent[0].data.type,'uiControl');assert.equal(sent[0].data.action,'toggleVideo');
 });
-test('originalControl falls back to video container when buttons are auto-hidden',()=>{
+test('a missing video never triggers a click on the container with filtering enabled',()=>{
  const f=fixture('play.saturncdn.net',true),received=[];
  const videoContainer={tagName:'DIV',getBoundingClientRect(){return{left:0,top:0,width:1280,height:720};},dispatchEvent(e){received.push(e.type);}};
  f.doc.querySelector=selector=>selector==='.jw-media'?videoContainer:null;
  f.message({type:'uiControl',action:'toggleVideo'});
- assert.ok(received.includes('click'));
- assert.equal(f.sent.filter(m=>m.data.type==='controlResult'&&m.data.found).length,1);
+ assert.deepEqual(received,[]);
+ assert.equal(f.sent.filter(m=>m.data.type==='playResult'&&!m.data.success).length,1);
 });
 test('pending UI controls are queued and flushed once player signals ready',()=>{
  const f=fixture();const sent=[];
@@ -861,4 +863,60 @@ test('redirect recovery needs no key and returns only once to the verified episo
  assert.deepEqual(f.changes.filter(([action])=>action==='replace'),[['replace',referrer]]);
  const unknown=fixture('redirect-ad.net',false,{referrer:'https://www.animesaturn.net.unknown.net/',onTimeout(){assert.fail('unrelated referrer');}});
  assert.equal(unknown.changes.some(([action])=>action==='replace'),false);
+});
+
+test('OK on a transparent overlay above the player uses video.play without clicking the ad',async()=>{
+ const f=fixture('play.saturncdn.net',true);
+ const video=new f.El('video'),ad=new f.El('div');
+ let plays=0,clicks=0;
+ ad.closest=()=>null;ad.dispatchEvent=()=>{clicks++;};
+ video.paused=true;video.play=()=>{plays++;return Promise.resolve();};
+ f.doc.querySelector=s=>s==='video'?video:null;
+ f.doc.elementFromPoint=()=>ad;
+ f.doc.elementsFromPoint=()=>[ad,video];
+ f.message({type:'click',x:400,y:310,playId:9});
+ await drainUpdates();
+ assert.equal(plays,1);assert.equal(clicks,0);
+ assert.deepEqual(f.sent.at(-1).data,{saturnTV:1,type:'playResult',playId:9,success:true});
+ video.play=()=>Promise.reject(new Error('play failed'));
+ f.message({type:'uiControl',action:'toggleVideo',playId:10});
+ await drainUpdates();
+ assert.equal(clicks,0);assert.equal(f.sent.at(-1).data.success,false);
+});
+
+test('a missing Play result recovers without iframe focus even when probes are answered',()=>{
+ const f=fixture(undefined,false,{path:'/anime/a/ep-4'}),frame=new f.El('iframe');
+ const sent=[],timers=[];
+ frame.id='watch-iframe';frame.setAttribute('src','https://play.saturncdn.net/embed/4');
+ frame.contentWindow={postMessage(data){sent.push(data);}};
+ f.doc.querySelector=s=>s==='iframe#watch-iframe'?frame:null;
+ f.win.setTimeout=(fn,ms)=>{if(ms===4000)timers.push(fn);return timers.length;};
+ f.doc.body.appendChild(frame);
+ f.docEvents.load({target:frame});
+ f.key(415);
+ const id=sent.find(data=>data.type==='uiControl').playId;
+ f.message({type:'probeReply',id:sent.find(data=>data.type==='probe').id},'https://play.saturncdn.net',frame.contentWindow);
+ f.message({type:'playResult',playId:id-1,success:true},'https://play.saturncdn.net',frame.contentWindow);
+ assert.notEqual(f.doc.activeElement,frame);
+ timers[0]();
+ assert.equal(f.doc.activeElement.getAttribute('data-saturn-action'),'retryPlayer');
+});
+
+test('OK on a top-page click catcher over the middle of the iframe never clicks the catcher',()=>{
+ const f=fixture(undefined,false,{path:'/anime/a/ep-4'}),frame=new f.El('iframe'),ad=new f.El('div');
+ const sent=[];
+ frame.id='watch-iframe';frame.setAttribute('src','https://play.saturncdn.net/embed/4');
+ frame.contentWindow={postMessage(data){sent.push(data);}};
+ f.doc.querySelector=s=>s==='iframe#watch-iframe'?frame:null;
+ f.doc.body.appendChild(frame);f.doc.body.appendChild(ad);
+ ad.closest=()=>null;
+ ad.style.setProperty=(name,value)=>{ad.style[name]=value;};
+ ad.dispatchEvent=()=>assert.fail('cover received a gesture');
+ frame.getBoundingClientRect=ad.getBoundingClientRect=()=>({width:1280,height:720,left:0,top:0});
+ f.win.getComputedStyle=()=>({position:'fixed',display:'block'});
+ f.doc.elementFromPoint=()=>ad;
+ f.doc.elementsFromPoint=()=>[ad,frame];
+ f.key(13);
+ assert.equal(ad.style.display,'none');
+ assert.equal(sent.at(-1).action,'toggleVideo');
 });

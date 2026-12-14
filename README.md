@@ -1,3 +1,19 @@
+# Saturn TV 0.9.19 — Play senza clic sulla pagina
+
+Con il filtro attivo, usa il tasto **Play/Pausa** del telecomando, **OK**
+sul video oppure **Blu → Play / Pausa**. Il modulo usa direttamente i comandi
+HTML del video originale. Il cambio di stato non richiede un clic sul pulsante
+del sito, che può essere intercettato dalla pubblicità.
+
+Se il video non è disponibile o il browser rifiuta l’avvio, il modulo segnala
+il problema senza ripiegare sul clic. Se il lettore incorporato non conferma
+il comando entro quattro secondi, la barra propone **Riprova lettore** anche
+se il riquadro non ha il focus. Questo controllo è indipendente dalla verifica
+del telecomando della 0.9.18. Funziona finché la pagina di Saturn TV rimane attiva.
+
+Il banco distingue il clic pubblicitario simulato, che Play deve evitare,
+da un reindirizzamento forzato separatamente per verificare il recupero.
+
 # Saturn TV 0.9.18 — recupero senza tasti e ottimizzazione
 
 Se un annuncio assorbe **Blu** e **Indietro**, attendi circa quattro secondi.
@@ -59,7 +75,7 @@ secondi, altrimenti il telecomando torna su **Riprova lettore**.
 La selezione di una puntata protegge anche gli eventi che precedono il clic.
 
 Premi **Indietro** per chiudere una copertura o uscire dallo schermo intero.
-Con **Blu** controlla che la barra mostri **0.9.18**. Se il lettore rimane
+Con **Blu** controlla che la barra mostri **0.9.19**. Se il lettore rimane
 bloccato, seleziona **Riprova lettore** nella barra della puntata.
 
 Il banco Samsung verifica anche il ripristino della pagina, una copertura
@@ -246,8 +262,8 @@ uno strumento di sviluppo separato.
  o il pulsante di uscita originale nel fallback fullscreen del sito.
 - Fuori dal fullscreen, Indietro o Blu aprono la barra completa: Play/Pausa,
  Schermo intero, puntata precedente e successiva, Ultima puntata, Altro e Nascondi annuncio. È nascosta inizialmente.
-- Play/Pausa e Schermo intero sono scorciatoie che cliccano i controlli originali
- del sito. Non chiamano API del provider e non costruiscono un player alternativo.
+- Con il filtro attivo Play/Pausa comanda direttamente il video originale.
+ Schermo intero usa il pulsante del sito. Il modulo non crea un altro lettore.
 - Altro contiene anche Ultima puntata, Preferiti, Home, velocità cursore e overlay automatici.
 - Strumenti conserva Aggiorna, filtro ON/OFF, Nascondi overlay e ricordalo,
  Annulla rimozione, Stato lettore e Versione attiva. Indietro dai sottomenu torna
@@ -323,7 +339,7 @@ L’audio del browser di prova è silenziato; non si dichiara verificato l’asc
 Anche le scorciatoie della barra 0.9.1 hanno avviato il video originale (readyState 4)
 e il suo fullscreen nel banco reale sul Mac. La verifica finale sulla Samsung resta necessaria.
 
-`saturn.js` e `saturn-0.9.18.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
+`saturn.js` e `saturn-0.9.19.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
 aggiornabile sono alias di compatibilità; i tag Git pubblicati restano immutati.
 L’esperimento 0.8.0 è archiviato e non è il player attivo. I file legacy sono
 conservati per consultazione e non rientrano nella suite corrente.

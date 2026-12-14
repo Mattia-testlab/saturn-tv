@@ -1,7 +1,7 @@
-/* Saturn TV 0.9.18 — player del sito (Vidstack/JW) · protezione, sigla e puntata successiva */
+/* Saturn TV 0.9.19 — player del sito (Vidstack/JW) · protezione, sigla e puntata successiva */
 (function(root){
   'use strict';
-  var version='0.9.18';
+  var version='0.9.19';
   var adHosts=['subsignsodaic.com','doubleclick.net','googlesyndication.com','adsterra.com','popads.net','popcash.net','073m.com','a-ads.com','wingsmob.com','sowve.com','chagnougroalry.net','acscdn.com','viowrel.com','aqle3.com','sootoarathus.net'];
   var rulesUrl = 'https://raw.githubusercontent.com/Mattia-testlab/saturn-tv/main/ad-domains.json';
   var rulesKey = 'saturn-ad-domains-v1';
@@ -344,6 +344,7 @@
         }}return;
       }
       if(!api.enabled)return;
+      if(event.type==='click' && guardPlay(event))return;
       if(top&&event.type==='click'&&openEpisodeTarget(event.target,event))return;
       for(var n=event.target;n&&n!==doc;n=n.parentNode){
         if(n.tagName!=='A'&&n.tagName!=='FORM')continue;
@@ -355,7 +356,7 @@
       }
     }
     var events=win.addEventListener?win:doc;
-    events.addEventListener('click',guard,true);['pointerdown','pointerup','mousedown','mouseup'].forEach(function(type){events.addEventListener(type,function(e){if(own(e.target))guard(e);else if(top&&api.enabled)openEpisodeTarget(e.target,e);},true);});doc.addEventListener('submit',guard,true);doc.addEventListener('auxclick',guard,true);
+    events.addEventListener('click',guard,true);['pointerdown','pointerup','mousedown','mouseup'].forEach(function(type){events.addEventListener(type,function(e){if(own(e.target))guard(e);else if(!guardPlay(e)&&top&&api.enabled)openEpisodeTarget(e.target,e);},true);});doc.addEventListener('submit',guard,true);doc.addEventListener('auxclick',guard,true);
     if(win.HTMLFormElement){var fp=win.HTMLFormElement.prototype,submit=fp.submit;fp.submit=function(){
       var url=this.getAttribute('action')||win.location.href;
       var target=String(this.getAttribute('target')||'').toLowerCase();
@@ -694,7 +695,7 @@
       if(top && !currentPlayer())startNext();
       else if(player && !top)win.parent.postMessage({saturnTV:1,type:'ended'},'https://www.animesaturn.net');
     },true);
-    events.addEventListener('pagehide',function(){stopFocusChecks();cancelNext();autoStartUntil=0;});
+    events.addEventListener('pagehide',function(){finishPlaybackRequest();stopFocusChecks();cancelNext();autoStartUntil=0;});
     function rememberPlayback(){
       cancelNext();
       finished=false;
@@ -830,6 +831,7 @@
         focusTimer=win.setTimeout(checkRemoteFocus,1500);
     }
     function retryPlayer() {
+      finishPlaybackRequest();
       var frame = currentPlayer();
       if (!originalPlayer || originalPlayer.page!==win.location.href || originalPlayer.frame!==frame) {
         report('Lettore non disponibile per questa puntata.');
@@ -840,9 +842,114 @@
       playerFullscreen = false;
       frame.setAttribute('src',originalPlayer.url);
     }
-    function sendPlayer(data){var frame=doc.querySelector&&doc.querySelector('iframe#watch-iframe');if(!trustedFrame(frame)){if(data.type==='uiControl'){pendingPlayer=pendingPlayer.filter(function(item){return item.data.action!==data.action&&Date.now()-item.time<5000&&item.page===win.location.href;});pendingPlayer.push({data:data,time:Date.now(),page:win.location.href});}return false;}frame.contentWindow.postMessage(data,'https://play.saturncdn.net');return true;}
+    // Keep TV Play independent of page click listeners, including listeners
+    // registered before TizenBrew finished loading the module.
+    var playbackRequest=null, playbackSequence=0;
+    function finishPlaybackRequest(){
+      if(playbackRequest && win.clearTimeout)win.clearTimeout(playbackRequest.timer);
+      playbackRequest=null;
+    }
+    function playbackFailure(frame){
+      if(doc.visibilityState==='hidden')return;
+      if(fullscreen())exitNative();
+      recoverFrameFocus(frame,true);
+      report('Riproduzione non avviata. Premi OK per riprovare il lettore.');
+    }
+    function watchPlaybackRequest(frame,data){
+      finishPlaybackRequest();
+      var request={id:++playbackSequence,source:frame.contentWindow,page:win.location.href};
+      playbackRequest=request;
+      data.playId=request.id;
+      request.timer=win.setTimeout(function(){
+        if(playbackRequest!==request)return;
+        playbackRequest=null;
+        if(request.page===win.location.href && currentPlayer()===frame && request.source===frame.contentWindow)
+          playbackFailure(frame);
+      },4000);
+    }
+    function playbackResult(id,success){
+      if(player && !top){
+        win.parent.postMessage({saturnTV:1,type:'playResult',playId:id,success:success},'https://www.animesaturn.net');
+      }else if(!success)playbackFailure(null);
+      else if(bar)close();
+    }
+    function nativePlayback(id){
+      var video=doc.querySelector('#vidstack-player video,.jw-media video')||doc.querySelector('video');
+      if(!video){playbackResult(id,false);return;}
+      try{
+        if(!video.paused && !video.ended){
+          video.pause();
+          playbackResult(id,true);
+          return;
+        }
+        var started=video.play();
+        if(started && started.then){
+          started.then(function(){playbackResult(id,true);},function(){playbackResult(id,false);});
+        }else playbackResult(id,true);
+      }catch(e){playbackResult(id,false);}
+    }
+    function playSurface(el,x,y){
+      if(!el || !api.enabled || (!player && !episodePage))return false;
+      if(el.tagName==='VIDEO' || el.tagName==='MEDIA-PLAY-BUTTON')return true;
+      if(!el.closest)return false;
+      if(el.closest('media-play-button,.jw-icon-playback,.jw-icon-display,.jw-display-icon-display,button[aria-label="Riproduci"],button[aria-label="Play"],button[aria-label="Pausa"],button[aria-label="Pause"]'))return true;
+      if(el.closest('input,select,textarea,[role=slider],media-controls,.jw-controls,media-fullscreen-button,media-mute-button,media-menu-button'))return false;
+      if(el.closest('button,[role=button],a[href]') && insidePlayer(el))return false;
+      if(el.closest('media-provider,.jw-media'))return true;
+      // A transparent click catcher can be above the real video.
+      if(!player || !doc.elementsFromPoint || typeof x!=='number' || typeof y!=='number')return false;
+      return Array.prototype.some.call(doc.elementsFromPoint(x,y),function(node){return node.tagName==='VIDEO';});
+    }
+    function playBehindCover(el,x,y,event){
+      if(!episodePage || !api.enabled || !el || !doc.elementsFromPoint || own(el) ||
+         typeof x!=='number' || typeof y!=='number' || !el.closest)return false;
+      var frame=currentPlayer();
+      if(!trustedFrame(frame) || frame===el || el.closest('form,input,select,textarea,dialog,[role=dialog],[aria-modal=true]'))return false;
+      if(Array.prototype.indexOf.call(doc.elementsFromPoint(x,y),frame)===-1)return false;
+      var rect=frame.getBoundingClientRect();
+      // Leave site controls at the edges and the timeline alone.
+      if(Math.abs(x-rect.left-rect.width/2)>rect.width*.25 ||
+         Math.abs(y-rect.top-rect.height/2)>rect.height*.25)return false;
+      for(var layer=el;layer&&layer!==doc.body;layer=layer.parentNode){
+        if(!layer.getBoundingClientRect || !win.getComputedStyle)continue;
+        var css=win.getComputedStyle(layer);
+        if(css.position!=='fixed' && css.position!=='absolute')continue;
+        var bounds=layer.getBoundingClientRect();
+        if(bounds.width<rect.width*.85 || bounds.height<rect.height*.85)continue;
+        if(layer.contains && layer.contains(frame))return false;
+        if(event){
+          event.stopImmediatePropagation();
+          if(event.type!=='click')return true;
+          event.preventDefault();
+        }
+        if(overlayCandidate(layer))hideOverlay(false,layer,true);
+        sendPlayer({saturnTV:1,type:'uiControl',action:'toggleVideo'});
+        return true;
+      }
+      return false;
+    }
+    function guardPlay(event){
+      if(playBehindCover(event.target,event.clientX,event.clientY,event))return true;
+      if(!playSurface(event.target,event.clientX,event.clientY))return false;
+      event.stopImmediatePropagation();
+      if(event.type==='click'){
+        event.preventDefault();
+        nativePlayback();
+      }
+      return true;
+    }
+    function sendPlayer(data){var frame=doc.querySelector&&doc.querySelector('iframe#watch-iframe');if(!trustedFrame(frame)){if(data.type==='uiControl'){pendingPlayer=pendingPlayer.filter(function(item){return item.data.action!==data.action&&Date.now()-item.time<5000&&item.page===win.location.href;});pendingPlayer.push({data:data,time:Date.now(),page:win.location.href});}return false;}
+      if(api.enabled && (data.type==='click'||(data.type==='uiControl' && data.action==='toggleVideo')))watchPlaybackRequest(frame,data);
+      frame.contentWindow.postMessage(data,playerOrigin);
+      return true;
+    }
     function settingsSync(){if(top)sendPlayer({saturnTV:1,type:'settings',enabled:api.enabled,autoOverlay:autoOverlay,adDomains:extraDomains});}
     function localControl(action){
+      if(api.enabled && action==='toggleVideo'){
+        if(currentPlayer() || !doc.querySelector('video'))return false;
+        nativePlayback();
+        return true;
+      }
       var ctrl=originalControl(action);
       if(ctrl){click(ctrl.el,ctrl.x,ctrl.y);return true;}
       var video=doc.querySelector&&doc.querySelector('video');
@@ -1151,7 +1258,15 @@
       else if(el.click)el.click();
     }
     function hover(el,x,y){if(!el||!el.dispatchEvent)return;if(win.PointerEvent)el.dispatchEvent(new win.PointerEvent('pointermove',{bubbles:true,clientX:x,clientY:y,pointerId:2147483000,pointerType:'mouse',isPrimary:true,buttons:0}));if(win.MouseEvent)el.dispatchEvent(new win.MouseEvent('mousemove',{bubbles:true,clientX:x,clientY:y}));}
-    function activate(){var target=hit();if(target.frame){if(trustedFrame(target.frame))target.frame.contentWindow.postMessage({saturnTV:1,type:'click',x:target.x,y:target.y},'https://play.saturncdn.net');else reclaimOverlayFocus(target.frame);}else if(!api.enabled||!openEpisodeTarget(target.el))click(target.el,target.x,target.y);}
+    function activate(){
+      var target=hit();
+      if(playBehindCover(target.frame||target.el,cursorX,cursorY))return;
+      if(target.frame){
+        if(trustedFrame(target.frame))sendPlayer({saturnTV:1,type:'click',x:target.x,y:target.y});
+        else reclaimOverlayFocus(target.frame);
+      }else if(playSurface(target.el,target.x,target.y))nativePlayback();
+      else if(!api.enabled||!openEpisodeTarget(target.el))click(target.el,target.x,target.y);
+    }
     function move(dx,dy){
       if(!pointer&&!ensurePointer())return;var nextY=cursorY+dy;
       if(dy&&win.getComputedStyle){var el=doc.elementFromPoint(cursorX,cursorY);for(;el&&el!==doc.body;el=el.parentNode){if(el.scrollHeight>el.clientHeight+2&&/auto|scroll|overlay/.test(win.getComputedStyle(el).overflowY)){var r=el.getBoundingClientRect();if((dy>0&&nextY>r.bottom-16)||(dy<0&&nextY<r.top+16)){var old=el.scrollTop;el.scrollTop+=dy;if(el.scrollTop!==old)nextY=cursorY;}break;}}}
@@ -1174,7 +1289,7 @@
     }
     function editing(target){return target&&(target.isContentEditable||/^(SELECT|TEXTAREA)$/.test(target.tagName)||(target.tagName==='INPUT'&&!/^(button|submit|reset|checkbox|radio|range|image|hidden|color|file)$/i.test(target.type||'text')));}
     function leaveEditing(target){stop();if(target&&target.blur&&doc.activeElement===target)target.blur();wake();}
-    function keyCode(e){if(/^(Back|BrowserBack|XF86Back)$/.test(e.key||e.code))return 10009;return e.keyCode||{ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Escape:27,ColorF2Yellow:405,ColorF3Blue:406,MediaPlay:415,MediaPause:19,MediaPlayPause:10252,MediaStop:413,MediaFastForward:417,MediaRewind:412,FastForward:417,Rewind:412}[e.key||e.code]||0;}
+    function keyCode(e){if(e.key==='MediaPlayPause'||e.keyCode===179)return 10252;if(/^(Back|BrowserBack|XF86Back)$/.test(e.key||e.code))return 10009;return e.keyCode||{ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Escape:27,ColorF2Yellow:405,ColorF3Blue:406,MediaPlay:415,MediaPause:19,MediaPlayPause:10252,MediaStop:413,MediaFastForward:417,MediaRewind:412,FastForward:417,Rewind:412}[e.key||e.code]||0;}
     function prevent(e){e.preventDefault();e.stopImmediatePropagation();}
     function exitNative(){
       var exit=doc.exitFullscreen||doc.webkitExitFullscreen||doc.webkitCancelFullScreen;
@@ -1238,6 +1353,11 @@
       if(code===10009 && !event.repeat && !editing(target) && dismissCoveringAd()){
         prevent(event);return;
       }
+      if(api.enabled && player && !top && fullscreen() && [13,415,19,10252].indexOf(code)!==-1 && doc.querySelector('video')){
+        prevent(event);
+        if(!event.repeat)nativePlayback();
+        return;
+      }
       if(fullscreen()){
         if(code===406){
           prevent(event);
@@ -1270,7 +1390,7 @@
       if(!top){
         if(player&&[37,38,39,40,13,10009,405,406,412,415,417,10252].indexOf(code)!==-1){prevent(event);win.parent.postMessage({saturnTV:1,type:'key',code:code,repeat:!!event.repeat},'https://www.animesaturn.net');}return;
       }
-      if(code===415||code===19||code===10252){if(!event.repeat)playerControl('toggleVideo');return;}
+      if(code===415||code===19||code===10252){if(player||episodePage||trustedFrame(currentPlayer()))prevent(event);if(!event.repeat)playerControl('toggleVideo');return;}
       if(code===412||code===417){
         var d=(code===412)?-10:10,lv=doc.querySelector&&doc.querySelector('video');
         if(lv&&typeof lv.currentTime==='number')lv.currentTime=Math.max(0,lv.currentTime+d);
@@ -1282,7 +1402,11 @@
       if(code===10009){prevent(event);if(!event.repeat){if(!bar)switchView('main');else if(view!=='main')switchView(view==='favorite'?'favorites':'main');else close();}return;}
       if(bar){
         if([37,38,39,40,13,27].indexOf(code)===-1)return;prevent(event);
-        if(code===27){close();return;}if(code===13){if(!event.repeat&&buttons.indexOf(doc.activeElement)!==-1)doc.activeElement.click();return;}
+        if(code===27){close();return;}if(code===13){if(!event.repeat&&buttons.indexOf(doc.activeElement)!==-1&&!doc.activeElement.disabled){
+          var action=doc.activeElement.getAttribute('data-saturn-action');
+          lastAction[view]=action;
+          api.actions[action]();
+        }return;}
         if(buttons.indexOf(doc.activeElement)===-1){if(editing(doc.activeElement))leaveEditing(doc.activeElement);focus(buttons.filter(function(b){return !b.disabled;})[0]);return;}
         var current=doc.activeElement,selected=null,cost=Infinity;
         if(current&&current.getBoundingClientRect){var box=current.getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2;buttons.forEach(function(b){if(b.disabled||b===current)return;var r=b.getBoundingClientRect(),dx=r.left+r.width/2-cx,dy=r.top+r.height/2-cy,along=code===37?-dx:code===39?dx:code===38?-dy:dy,across=code===37||code===39?Math.abs(dy):Math.abs(dx);if(along>5&&along+across*3<cost){selected=b;cost=along+across*3;}});}else{var pos=buttons.indexOf(current),step=code===37||code===38?-1:1;for(var i=0;i<buttons.length;i++){pos=(pos+step+buttons.length)%buttons.length;if(!buttons[pos].disabled){selected=buttons[pos];break;}}}
@@ -1343,6 +1467,14 @@
         else if(data.type==='ready'){
           handOffPlayback();
           settingsSync();syncEasyLists(Array.isArray(data.easyVersions)?data.easyVersions:null);var queued=pendingPlayer;pendingPlayer=[];queued.forEach(function(item){if(Date.now()-item.time<5000&&item.page===win.location.href)sendPlayer(item.data);});}
+        else if(data.type==='playResult'){
+          if(data.playId!==undefined){
+            if(!playbackRequest || data.playId!==playbackRequest.id || event.source!==playbackRequest.source)return;
+            finishPlaybackRequest();
+          }
+          if(data.success===false)playbackFailure(frame);
+          else if(data.success===true && bar && view==='main')close();
+        }
         else if(data.type==='playing')rememberPlayback();
         else if(data.type==='ended')startNext();
         else if(data.type==='introResult'){
@@ -1390,6 +1522,7 @@
         if(data.type==='uiControl'){
           if(data.action==='status'){win.parent.postMessage({saturnTV:1,type:'controlResult',action:'status',status:playerStatus()},'https://www.animesaturn.net');return;}
           if(data.action!=='toggleVideo'&&data.action!=='fullscreen')return;
+          if(api.enabled && data.action==='toggleVideo'){nativePlayback(data.playId);return;}
           var control=originalControl(data.action);if(control)click(control.el,control.x,control.y);
           if(data.action==='fullscreen'&&win.setTimeout)win.setTimeout(reportFullscreen,120);
           win.parent.postMessage({saturnTV:1,type:'controlResult',action:data.action,found:!!control,x:control?control.x:0,y:control?control.y:0},'https://www.animesaturn.net');return;
@@ -1399,12 +1532,16 @@
           win.parent.postMessage({saturnTV:1,type:'utilityResult',action:data.action,success:success,canUndo:canUndoManual(),message:success?(data.action==='overlay'?'Annuncio nascosto.':'Annuncio ripristinato.'):data.action==='overlay'?'Nessun annuncio sovrapposto trovato.':'Nessuna rimozione da annullare.'},'https://www.animesaturn.net');return;
         }
         if(data.type==='key'&&typeof data.code==='number'){
-          if(data.code===415||data.code===19||data.code===10252){var c=originalControl('toggleVideo');if(c)click(c.el,c.x,c.y);}
+          if(data.code===415||data.code===19||data.code===10252){if(api.enabled){nativePlayback(data.playId);return;}var c=originalControl('toggleVideo');if(c)click(c.el,c.x,c.y);}
           else{var kt=doc.querySelector('.jwplayer,video,[role=slider]')||doc.activeElement||doc.body;if(kt&&kt.dispatchEvent&&win.KeyboardEvent){try{kt.dispatchEvent(new win.KeyboardEvent('keydown',{keyCode:data.code,which:data.code,bubbles:true,cancelable:true}));}catch(e){}}}
           return;
         }
         if((data.type!=='move'&&data.type!=='click')||typeof data.x!=='number'||typeof data.y!=='number'||!isFinite(data.x)||!isFinite(data.y)||data.x<0||data.y<0||data.x>win.innerWidth||data.y>win.innerHeight)return;
-        var el=doc.elementFromPoint(data.x,data.y);if(data.type==='click')click(el,data.x,data.y);else hover(el,data.x,data.y);
+        var el=doc.elementFromPoint(data.x,data.y);
+        if(data.type==='move'){hover(el,data.x,data.y);return;}
+        if(playSurface(el,data.x,data.y)){nativePlayback(data.playId);return;}
+        if(data.playId!==undefined)playbackResult(data.playId,null);
+        click(el,data.x,data.y);
       }
     },true);
     doc.addEventListener('load',function(event){
@@ -1451,7 +1588,7 @@
     }
     doc.addEventListener('visibilitychange',function(){
       if(doc.visibilityState==='visible')resumePage();
-      else {stop();stopFocusChecks();cancelNext();autoStartUntil=0;}
+      else {finishPlaybackRequest();stop();stopFocusChecks();cancelNext();autoStartUntil=0;}
     });
     events.addEventListener('pageshow',function(event){if(event.persisted)resumePage();});
     return api;
