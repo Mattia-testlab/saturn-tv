@@ -1,3 +1,13 @@
+# Saturn TV 0.9.16 — Ultima puntata
+
+**Indietro** o **Blu** apre la barra. Al posto di Black Clover 70,
+**Ultima puntata** riapre sullo stesso televisore l’episodio più recente
+di cui è partita la riproduzione. Il minuto non viene salvato. Fino alla
+prima riproduzione usa l’ultima pagina episodio registrata dalle versioni
+precedenti. Se manca anche quella, il pulsante rimane disattivato.
+
+Un preferito fissato alla barra compare come pulsante separato.
+
 # Saturn TV 0.9.15 — ripresa e apertura delle puntate
 
 Il filtro si attiva anche sul catalogo e nel lettore. Alla riapertura
@@ -7,7 +17,7 @@ secondi, altrimenti il telecomando torna su **Riprova lettore**.
 La selezione di una puntata protegge anche gli eventi che precedono il clic.
 
 Premi **Indietro** per chiudere una copertura o uscire dallo schermo intero.
-Con **Blu** controlla che la barra mostri **0.9.15**. Se il lettore rimane
+Con **Blu** controlla che la barra mostri **0.9.16**. Se il lettore rimane
 bloccato, seleziona **Riprova lettore** nella barra della puntata.
 
 Il banco Samsung verifica anche il ripristino della pagina, una copertura
@@ -193,11 +203,10 @@ uno strumento di sviluppo separato.
 - In fullscreen i tasti restano al player. Indietro usa l’uscita standard/WebKit
  o il pulsante di uscita originale nel fallback fullscreen del sito.
 - Fuori dal fullscreen, Indietro o Blu aprono la barra completa: Play/Pausa,
- Schermo intero, Puntate, Cerca, Black Clover 50 e Altro. È nascosta inizialmente.
+ Schermo intero, puntata precedente e successiva, Ultima puntata, Altro e Nascondi annuncio. È nascosta inizialmente.
 - Play/Pausa e Schermo intero sono scorciatoie che cliccano i controlli originali
  del sito. Non chiamano API del provider e non costruiscono un player alternativo.
-- Altro contiene Riprendi (riapre l’ultima pagina, senza cambiare il minuto del
- video), Preferiti, Home, velocità cursore e overlay automatici.
+- Altro contiene anche Ultima puntata, Preferiti, Home, velocità cursore e overlay automatici.
 - Strumenti conserva Aggiorna, filtro ON/OFF, Nascondi overlay e ricordalo,
  Annulla rimozione, Stato lettore e Versione attiva. Indietro dai sottomenu torna
  alla barra principale. Preferiti e velocità usano le chiavi di memoria esistenti.

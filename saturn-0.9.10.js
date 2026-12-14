@@ -1,7 +1,7 @@
-/* Saturn TV 0.9.15 — player del sito (Vidstack/JW) · protezione alla ripresa */
+/* Saturn TV 0.9.16 — player del sito (Vidstack/JW) · ultima puntata vista */
 (function(root){
   'use strict';
-  var version='0.9.15';
+  var version='0.9.16';
   var adHosts=['subsignsodaic.com','doubleclick.net','googlesyndication.com','adsterra.com','popads.net','popcash.net','073m.com','a-ads.com','wingsmob.com','sowve.com','chagnougroalry.net','acscdn.com','viowrel.com','aqle3.com','sootoarathus.net'];
   var rulesUrl = 'https://raw.githubusercontent.com/Mattia-testlab/saturn-tv/main/ad-domains.json';
   var rulesKey = 'saturn-ad-domains-v1';
@@ -415,7 +415,7 @@
       var btn=doc.querySelector&&doc.querySelector('button[title*="Cambia player" i],button[x-show="canSwitch"]');
       if(btn){var span=btn.querySelector('span');if(span&&/JW/i.test(span.textContent)&&btn.click)btn.click();}
     }
-    doc.addEventListener('DOMContentLoaded',function(){scan(doc);rememberPage();ensureVidstack();ensurePointer();startEasyListRefresh();});
+    doc.addEventListener('DOMContentLoaded',function(){scan(doc);ensureVidstack();ensurePointer();startEasyListRefresh();});
     if(win.setTimeout){win.setTimeout(ensureVidstack,600);win.setTimeout(ensureVidstack,1600);}
 
     var bar=null,buttons=[],previousFocus=null,pointer=null,cursorX=0,cursorY=0,held={},raf=null,lastTick=0,lastKey=0,motionStarted=0,idle=null,lastMove=0,playerFullscreen=false;
@@ -546,9 +546,25 @@
     function report(text){if(message)message.textContent=text;}
     function safePage(page){try{var u=new win.URL(page.url);return u.protocol==='https:'&&siteHost(u.hostname)&&!u.username&&!u.password;}catch(e){return false;}}
     function favoritePages(){var list=readJSON('saturn-favorites',[]);return Array.isArray(list)?list.filter(safePage).slice(0,12):[];}
-    function shortcutPage(){var saved=readJSON('saturn-shortcut',null);return safePage(saved)?saved:{url:'https://www.animesaturn.net/anime/black-clover-67Dip/ep-70',title:'Black Clover · 70'};}
-    function latestPage(){var saved=readJSON('saturn-last',null);if(!safePage(saved))saved=readJSON('saturn-bookmark',null);return safePage(saved)?saved:null;}
-    function rememberPage(){if(top&&/^\/(?:anime|episode)\/[^/]+\/ep-\d+/.test(new win.URL(win.location.href).pathname))writeJSON('saturn-last',{url:win.location.href,title:doc.title||'Ultima puntata'});}
+    function shortcutPage(){var saved=readJSON('saturn-shortcut',null);return safePage(saved)?saved:null;}
+    function latestPage(){
+      var saved=readJSON('saturn-last',null);
+      return safePage(saved) && episodeUrl(saved.url) ? saved : null;
+    }
+    function rememberPlayback(){
+      if(!top || !episodeUrl(win.location.href))return;
+      if(writeJSON('saturn-last',{url:win.location.href,title:doc.title||'Ultima puntata'})){
+        buttons.forEach(function(button){
+          if(button.getAttribute('data-saturn-action')==='resume')button.disabled=false;
+        });
+      }
+    }
+    // 'playing' does not bubble. Capture it in the document that owns the video.
+    doc.addEventListener('playing',function(event){
+      if(!event.target || event.target.tagName!=='VIDEO')return;
+      if(top && !currentPlayer())rememberPlayback();
+      else if(player && !top)win.parent.postMessage({saturnTV:1,type:'playing'},'https://www.animesaturn.net');
+    },true);
     function close(){if(!bar)return;if(doc.activeElement&&doc.activeElement.getAttribute){var action=doc.activeElement.getAttribute('data-saturn-action');if(action)lastAction[view]=action;}if(editing(doc.activeElement))leaveEditing(doc.activeElement);bar.parentNode.removeChild(bar);bar=null;buttons=[];message=null;if(previousFocus&&!editing(previousFocus)&&!own(previousFocus)&&previousFocus.isConnected!==false)focus(previousFocus);previousFocus=null;wake();}
     function switchView(next){close();view=next;navigation();}
     function visible(el){if(!el||el.disabled||!el.getBoundingClientRect)return false;var r=el.getBoundingClientRect();if(!r.width||!r.height)return false;var css=win.getComputedStyle&&win.getComputedStyle(el);return !css||(css.visibility!=='hidden'&&css.display!=='none');}
@@ -667,27 +683,28 @@
       var style=doc.createElement('style');style.textContent='#saturn-toolbar button{font:inherit;min-height:54px;padding:12px 16px;margin:6px;border:1px solid #72899c;background:#1d3040;color:#eef6ff;box-sizing:border-box}#saturn-toolbar[data-view=main] button{width:calc(33.333% - 12px)}#saturn-toolbar button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#saturn-toolbar button:focus{outline:3px solid #8cdeff;outline-offset:2px}#saturn-toolbar button:disabled{color:#adbdca;border-color:#526575}';bar.appendChild(style);
       var title=doc.createElement('div');title.textContent=(view==='settings'?'Altre opzioni':view==='episodes'?'Puntate':view==='tools'?'Strumenti':view==='favorite'?(selectedFavorite&&selectedFavorite.title||'Preferito'):view==='favorites'?'Preferiti':'Saturn TV')+' · '+version;bar.appendChild(title);
       var specs,neighbors=episodeLinks();
-      if(view==='main')specs=[['Play / Pausa','toggleVideo'],['Schermo intero','fullscreen'],['Puntata prec.','previousEpisode'],['Puntata succ.','nextEpisode'],[shortcutPage().title||'Preferito','openShortcut'],['Altro','settings'],['Nascondi annuncio','adShortcut']];
+      if(view==='main')specs=[['Play / Pausa','toggleVideo'],['Schermo intero','fullscreen'],['Puntata prec.','previousEpisode'],['Puntata succ.','nextEpisode'],['Ultima puntata','resume'],['Altro','settings'],['Nascondi annuncio','adShortcut']];
       else if(view==='settings')specs=[['Torna','main'],['Ultima puntata','resume'],['Cambia player','switchPlayer'],['Cerca','search'],['Puntate','episodes'],['Preferiti','favorites'],['Home','home'],['Velocità cursore','speed'],['Overlay automatici','autoOverlay'],['Strumenti','tools']];
       else if(view==='episodes')specs=[['Torna','main'],['Puntata precedente','previousEpisode'],['Puntata successiva','nextEpisode'],['Mostra lista puntate','episodeList']];
       else if(view==='tools')specs=[['Torna','settings'],['Aggiorna pagina','reload'],[api.enabled?'Disattiva filtro':'Attiva filtro','filter'],['Nascondi overlay e ricordalo','overlay'],['Annulla rimozione','undoOverlay'],['Stato lettore','playerStatus'],['Stato EasyList','easyListStatus'],['Versione attiva','info']];
       else if(view==='favorite')specs=[['Torna ai preferiti','favorites'],['Apri','openFavorite'],['Mostra nella barra','pinFavorite'],['Rimuovi dai preferiti','removeFavorite']];
       else{specs=[['Torna','main'],['Aggiungi questa pagina','addFavorite']];if(removedFavorite)specs.push(['Annulla rimozione','restoreFavorite']);favoritePages().forEach(function(saved,i){var action='favorite'+i;api.actions[action]=function(){selectedFavorite=saved;lastAction.favorite='openFavorite';switchView('favorite');};specs.push([saved.title||saved.url,action]);});}
+      var pinned=view==='main' && shortcutPage();
+      if(pinned)specs.push([pinned.title||'Preferito','openShortcut']);
       if(view==='main'&&episodePage)specs.push(['Riprova lettore','retryPlayer'],['Torna a Saturn TV','home']);
       specs.forEach(function(spec){var b=doc.createElement('button');b.type='button';b.textContent=spec[0];b.setAttribute('data-saturn-action',spec[1]);if(spec[1]==='resume')b.disabled=!latestPage();if(spec[1]==='previousEpisode')b.disabled=!neighbors.previous;if(spec[1]==='nextEpisode')b.disabled=!neighbors.next;b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();lastAction[view]=spec[1];api.actions[spec[1]]();});bar.appendChild(b);buttons.push(b);});
-      message=doc.createElement('p');message.setAttribute('role','status');message.setAttribute('aria-live','polite');message.textContent=view==='main'?'Frecce · OK seleziona · Indietro chiude':view==='tools'?'Aggiorna e cambio filtro ricaricano la pagina.':view==='settings'?'Ultima puntata riapre la pagina; il minuto non viene salvato.':view==='favorites'?'Scegli un preferito per aprirlo o modificarlo.':view==='favorite'?'Mostra nella barra sostituisce il collegamento rapido.':'Indietro torna alla barra principale.';bar.appendChild(message);
+      message=doc.createElement('p');message.setAttribute('role','status');message.setAttribute('aria-live','polite');message.textContent=view==='main'?'Frecce · OK seleziona · Indietro chiude':view==='tools'?'Aggiorna e cambio filtro ricaricano la pagina.':view==='settings'?'Ultima puntata riapre la pagina; il minuto non viene salvato.':view==='favorites'?'Scegli un preferito per aprirlo o modificarlo.':view==='favorite'?'Mostra nella barra aggiunge un collegamento accanto ai comandi.':'Indietro torna alla barra principale.';bar.appendChild(message);
       doc.body.appendChild(bar);refreshLabels();focus(buttons.filter(function(b){return !b.disabled&&b.getAttribute('data-saturn-action')===lastAction[view];})[0]||buttons.filter(function(b){return !b.disabled;})[0]);ensurePointer();
     }
     api.actions={main:function(){switchView('main');},close:close,search:search,episodes:function(){switchView('episodes');},episodeList:episodeList,settings:function(){switchView('settings');},tools:function(){switchView('tools');},favorites:function(){switchView('favorites');},
       toggleVideo:function(){playerControl('toggleVideo');},fullscreen:function(){playerControl('fullscreen');},playerStatus:function(){playerControl('status');},
-      openShortcut:function(){win.location.assign(shortcutPage().url);},
+      openShortcut:function(){var pinned=shortcutPage();if(pinned)win.location.assign(pinned.url);},
       openFavorite:function(){if(safePage(selectedFavorite))win.location.assign(selectedFavorite.url);},
       pinFavorite:function(){if(safePage(selectedFavorite)&&writeJSON('saturn-shortcut',selectedFavorite)){switchView('main');report('Collegamento rapido aggiornato.');}},
       removeFavorite:function(){if(!safePage(selectedFavorite))return;var saved=favoritePages().filter(function(item){return item.url!==selectedFavorite.url;});if(writeJSON('saturn-favorites',saved)){removedFavorite=selectedFavorite;selectedFavorite=null;switchView('favorites');report('Preferito rimosso. Puoi annullare la rimozione.');}},
       restoreFavorite:function(){if(!safePage(removedFavorite))return;var saved=favoritePages().filter(function(item){return item.url!==removedFavorite.url;});saved.unshift(removedFavorite);if(writeJSON('saturn-favorites',saved.slice(0,12))){removedFavorite=null;switchView('favorites');}},
       home:function(){win.location.assign('https://www.animesaturn.net/');},
       retryPlayer:retryPlayer,
-      blackClover70:function(){win.location.assign('https://www.animesaturn.net/anime/black-clover-67Dip/ep-70');},
       blackClover50:function(){win.location.assign('https://www.animesaturn.net/anime/black-clover-67Dip/ep-50');},
       reload:function(){win.location.reload();},
       back:function(){if(win.history)win.history.back();},forward:function(){if(win.history)win.history.forward();},
@@ -1082,6 +1099,7 @@
           playerProbe.timer=null;
         }
         else if(data.type==='ready'){settingsSync();syncEasyLists(Array.isArray(data.easyVersions)?data.easyVersions:null);var queued=pendingPlayer;pendingPlayer=[];queued.forEach(function(item){if(Date.now()-item.time<5000&&item.page===win.location.href)sendPlayer(item.data);});}
+        else if(data.type==='playing')rememberPlayback();
         else if(data.type==='adControls')recoverFrameFocus(frame);
         else if(data.type==='fullscreen'){playerFullscreen=data.active===true?frame.contentWindow:false;if(pointer)pointer.style.display=(bar||fullscreen())?'none':'block';}
         else if(data.type==='controlResult'){
@@ -1140,7 +1158,7 @@
       }
       if(frame===doc.activeElement)reclaimOverlayFocus(frame);
     },true);
-    rememberPage();scan(doc);ensurePointer();
+    scan(doc);ensurePointer();
     if(top){
       settingsSync();
       if(siteHost(host))updateAdRules();

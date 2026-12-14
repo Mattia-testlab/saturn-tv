@@ -46,7 +46,7 @@ test('dynamic ad resources are rejected without blocking the player iframe',()=>
 });
 test('Back restores the complete quick menu without a custom playback panel',()=>{
  const f=fixture();assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'||e.id==='saturn-cinema-controls'||e.id==='saturn-menu'));
- f.key(10009);const bar=f.doc.body.children.find(e=>e.id==='saturn-toolbar');assert.ok(bar);const labels=bar.children.filter(e=>e.tagName==='BUTTON').map(e=>e.textContent);assert.deepEqual(labels,['Play / Pausa','Schermo intero','Puntata prec.','Puntata succ.','Black Clover · 70','Altro','Nascondi annuncio']);f.key(10009);assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'));
+ f.key(10009);const bar=f.doc.body.children.find(e=>e.id==='saturn-toolbar');assert.ok(bar);const labels=bar.children.filter(e=>e.tagName==='BUTTON').map(e=>e.textContent);assert.deepEqual(labels,['Play / Pausa','Schermo intero','Puntata prec.','Puntata succ.','Ultima puntata','Altro','Nascondi annuncio']);f.key(10009);assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'));
 });
 test('first OK inside the player forwards a pointer click before playback',()=>{
  const f=fixture('play.saturncdn.net',true);assert.equal(f.key(13),true);assert.equal(f.sent[0].data.type,'key');assert.equal(f.sent[0].data.code,13);
@@ -241,9 +241,32 @@ test('vidstack player is preferred by default on animesaturn',()=>{
  const f=fixture();
  assert.equal(f.win.localStorage.getItem('watch:player'),'vidstack');
 });
-test('blackClover70 navigates to episode 70',()=>{
- const f=fixture();f.api.actions.blackClover70();
- assert.ok(f.changes.some(c=>c[0]==='navigate'&&c[1]==='https://www.animesaturn.net/anime/black-clover-67Dip/ep-70'));
+test('main shortcut follows playback across restarts, not merely visiting another episode',()=>{
+ const f=fixture(undefined,false,{path:'/anime/a/ep-4'});
+ f.api.actions.main();
+ const resume=barButtons(f)[4];
+ assert.equal(resume.disabled,true);
+ f.docEvents.playing({target:new f.El('video')});
+ assert.equal(resume.disabled,false);
+ const next=fixture(undefined,false,{path:'/anime/b/ep-23',storage:f.storage});
+ next.docEvents.DOMContentLoaded();
+ assert.equal(JSON.parse(next.storage.get('saturn-last')).url,f.win.location.href);
+ const frame=new next.El('iframe');
+ frame.id='watch-iframe';
+ frame.setAttribute('src','https://play.saturncdn.net/embed/23');
+ frame.contentWindow={};
+ next.doc.querySelector=selector=>selector==='iframe#watch-iframe'?frame:null;
+ const child=fixture('play.saturncdn.net',true);
+ child.docEvents.playing({target:new child.El('video')});
+ const signal=child.sent.at(-1).data;
+ next.message(signal,'https://ads.example.org',frame.contentWindow);
+ next.message(signal,'https://play.saturncdn.net',{});
+ assert.equal(JSON.parse(next.storage.get('saturn-last')).url,f.win.location.href);
+ next.message(signal,'https://play.saturncdn.net',frame.contentWindow);
+ const home=fixture(undefined,false,{storage:next.storage});
+ home.api.actions.main();
+ barButtons(home)[4].click();
+ assert.deepEqual(home.changes.at(-1),['navigate',next.win.location.href]);
 });
 test('local video controls operate without cross-origin iframe',()=>{
  const f=fixture();let played=0,paused=0;
@@ -279,13 +302,13 @@ test('favorite details open, pin to the main bar, remove and undo without losing
  f.storage.set('saturn-favorites',JSON.stringify([a,b,null]));f.api.actions.favorites();f.api.actions.favorite0();
  assert.deepEqual(barButtons(f).map(b=>b.textContent),['Torna ai preferiti','Apri','Mostra nella barra','Rimuovi dai preferiti']);
  f.api.actions.openFavorite();assert.deepEqual(f.changes.at(-1),['navigate',a.url]);
- f.api.actions.pinFavorite();assert.equal(barButtons(f).length,7);assert.ok(barButtons(f).some(b=>b.textContent==='Serie A'));f.api.actions.openShortcut();assert.deepEqual(f.changes.at(-1),['navigate',a.url]);
+ f.api.actions.pinFavorite();assert.equal(barButtons(f).length,8);assert.ok(barButtons(f).some(b=>b.textContent==='Serie A'));f.api.actions.openShortcut();assert.deepEqual(f.changes.at(-1),['navigate',a.url]);
  f.api.actions.favorites();f.api.actions.favorite0();f.key(10009);assert.ok(barButtons(f).some(b=>b.textContent==='Aggiungi questa pagina'));
  f.api.actions.favorite0();f.api.actions.removeFavorite();assert.deepEqual(JSON.parse(f.storage.get('saturn-favorites')),[b]);assert.ok(barButtons(f).some(b=>b.textContent==='Annulla rimozione'));
  f.api.actions.restoreFavorite();assert.deepEqual(JSON.parse(f.storage.get('saturn-favorites')),[a,b]);
 });
 test('invalid shortcuts fall back safely and adding favorites tolerates malformed saved entries',()=>{
- const f=fixture();f.storage.set('saturn-shortcut',JSON.stringify({url:'javascript:alert(1)',title:'Invalid'}));f.api.actions.openShortcut();assert.deepEqual(f.changes.at(-1),['navigate','https://www.animesaturn.net/anime/black-clover-67Dip/ep-70']);
+ const f=fixture();f.storage.set('saturn-shortcut',JSON.stringify({url:'javascript:alert(1)',title:'Invalid'}));f.api.actions.openShortcut();assert.ok(!f.changes.some(c=>c[0]==='navigate'));
  f.storage.set('saturn-favorites',JSON.stringify([null,{url:'javascript:alert(1)'}]));f.api.actions.addFavorite();assert.equal(JSON.parse(f.storage.get('saturn-favorites')).length,1);
 });
 
@@ -293,7 +316,7 @@ test('new observed ad loader is blocked while official player resources pass',()
  const f=fixture(),container=new f.El('div');for(const url of ['https://aqle3.com/btag.min.js','https://sootoarathus.net/ad.js']){const s=new f.El('script');s.setAttribute('src',url);container.appendChild(s);}assert.equal(container.children.length,0);assert.equal(hostBlocked('aqle3.com.evil.test'),false);
 });
 test('toolbar pointer events cannot propagate to advertising handlers and its action runs once',()=>{
- const f=fixture();f.api.actions.main();const button=barButtons(f).find(b=>b.getAttribute('data-saturn-action')==='openShortcut');let stopped=0;
+ const f=fixture();f.storage.set('saturn-last',JSON.stringify({url:'https://www.animesaturn.net/anime/a/ep-1'}));f.api.actions.main();const button=barButtons(f).find(b=>b.getAttribute('data-saturn-action')==='resume');let stopped=0;
  for(const type of ['pointerdown','pointerup','mousedown','mouseup','click'])f.events[type]({type,target:button,preventDefault(){},stopImmediatePropagation(){stopped++;}});
  assert.equal(stopped,5);assert.equal(f.changes.filter(c=>c[0]==='navigate').length,1);
 });
