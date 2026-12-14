@@ -1,3 +1,25 @@
+# Saturn TV 0.9.17 — avvio diretto su Samsung
+
+TizenBrew apre di nuovo il sito direttamente, come nella 0.9.12. Il modulo
+può arrivare a pagina già caricata, soprattutto al primo avvio. Il filtro
+controlla anche i reindirizzamenti via meta refresh e limita destinazioni
+dei moduli e URL di base. Dove disponibile, la Navigation API intercetta
+anche le navigazioni esterne annullabili. Le richieste partite prima del
+caricamento del modulo possono sfuggire ai controlli.
+
+- **Blu → Salta sigla** avanza di 90 secondi dal punto attuale. Se resta
+  meno tempo del salto, il video rimane dov’è. In **Altro → Durata sigla**
+  premi OK per cambiare durata fra 30, 45, 60, 75, 90, 105, 120, 150 e 180 s.
+- A fine video, se esiste una puntata successiva della stessa serie,
+  hai 10 secondi per annullare con **OK** o **Indietro**. Il passaggio
+  si annulla anche quando l’app va in background. Per disattivarlo usa
+  **Altro → Prossima automatica**. Il modulo gestisce il messaggio di fine
+  del lettore incorporato al posto dell’Autonext immediato del sito.
+- La nuova pagina tenta di avviare il video una sola volta. Se il browser
+  blocca l’avvio automatico puoi usare Play. Le preferenze restano sulla TV.
+
+Il banco locale verifica sia l’avvio con pagina pronta sia l’iniezione anticipata.
+
 # Saturn TV 0.9.16 — Ultima puntata
 
 **Indietro** o **Blu** apre la barra. Al posto di Black Clover 70,
@@ -17,7 +39,7 @@ secondi, altrimenti il telecomando torna su **Riprova lettore**.
 La selezione di una puntata protegge anche gli eventi che precedono il clic.
 
 Premi **Indietro** per chiudere una copertura o uscire dallo schermo intero.
-Con **Blu** controlla che la barra mostri **0.9.16**. Se il lettore rimane
+Con **Blu** controlla che la barra mostri **0.9.17**. Se il lettore rimane
 bloccato, seleziona **Riprova lettore** nella barra della puntata.
 
 Il banco Samsung verifica anche il ripristino della pagina, una copertura

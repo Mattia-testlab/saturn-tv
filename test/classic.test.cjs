@@ -12,8 +12,9 @@ function fixture(host='www.animesaturn.net',child=false,options={}){
  }
  doc={body:new El('body'),documentElement:{},activeElement:null,createElement(tag){changes.push(['create',tag]);return new El(tag);},querySelectorAll(){return [];},querySelector(){return null;},addEventListener(k,f){docEvents[k]=f;}};
  const parent={postMessage(data,origin){sent.push({data,origin});}};
- const win={document:doc,Node:El,URL,Promise,innerWidth:1280,innerHeight:720,location:{hostname:host,href:'https://'+host+(options.path||'/'),replace(url){changes.push(['replace',url]);},assign(url){changes.push(['navigate',url]);},reload(){changes.push(['reload']);}},localStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},sessionStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},open(){changes.push(['open']);return 1;},fetch(input){changes.push(['fetch',input]);return Promise.resolve('ok');},setTimeout(){},addEventListener(k,f){events[k]=f;},MouseEvent:function(type,data){this.type=type;Object.assign(this,data);}};
+ const win={document:doc,Node:El,URL,Promise,innerWidth:1280,innerHeight:720,location:{hostname:host,href:'https://'+host+(options.path||'/'),replace(url){changes.push(['replace',url]);},assign(url){changes.push(['navigate',url]);},reload(){changes.push(['reload']);}},localStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},sessionStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);},removeItem(k){storage.delete(k);}},open(){changes.push(['open']);return 1;},fetch(input){changes.push(['fetch',input]);return Promise.resolve('ok');},setTimeout(){},addEventListener(k,f){events[k]=f;},MouseEvent:function(type,data){this.type=type;Object.assign(this,data);}};
  win.top=child?{}:win;win.parent=parent;if(options.fetch)win.fetch=options.fetch;if(options.observer)win.MutationObserver=options.observer;
+ if(options.navigation)win.navigation={addEventListener(type,fn){events[type]=fn;}};
  if(options.noBody)doc.body=null;
  if(options.readyState)doc.readyState=options.readyState;
  const api=install(win);sent.length=0;
@@ -703,4 +704,105 @@ test('episode gestures are isolated until the single native click',()=>{
   assert.equal(stopped,true);
   assert.equal(f.changes.filter(([action])=>action==='navigate').length,type==='click'?1:0);
  }
+});
+
+function episodeFixture(next='/anime/show/ep-4'){
+ const f=fixture(undefined,false,{path:'/anime/show/ep-3'});
+ const video=new f.El('video'),link=new f.El('a'),timers=[];
+ video.currentTime=10;video.duration=1400;video.ended=true;
+ link.setAttribute('href',next);
+ f.doc.querySelector=s=>s==='video'?video:null;
+ f.doc.querySelectorAll=s=>s==='a[href]'?[link]:[];
+ f.win.setTimeout=(fn,ms)=>{if(ms===1000)timers.push(fn);return timers.length;};
+ return {...f,video,link,timers,end:()=>f.docEvents.ended({target:video}),
+  button:()=>f.doc.body.children.find(el=>el.id==='saturn-next'),
+  navigations:()=>f.changes.filter(([action])=>action==='navigate')};
+}
+
+test('countdown waits ten full seconds, starts only once and hands off to the next page',()=>{
+ const f=episodeFixture();
+ f.end();f.end();
+ assert.match(f.button().textContent,/10 s/);
+ for(let i=0;i<9;i++)f.timers.shift()();
+ assert.equal(f.navigations().length,0);
+ assert.match(f.button().textContent,/1 s/);
+ f.timers.shift()();
+ assert.equal(f.timers.length,0);
+ assert.equal(f.button(),undefined);
+ assert.deepEqual(f.navigations(),[['navigate','https://www.animesaturn.net/anime/show/ep-4']]);
+ const next=fixture(undefined,false,{path:'/anime/show/ep-4',storage:f.storage});
+ let plays=0;
+ next.doc.querySelector=selector=>selector==='video'?{readyState:4,play(){plays++;}}:null;
+ next.docEvents.canplay();next.docEvents.canplay();
+ assert.equal(plays,1);
+});
+
+test('OK, Back, suspension, replay and changing destination invalidate late callbacks',()=>{
+ for(const cancel of [f=>f.key(13),f=>f.key(10009),f=>f.events.pagehide(),
+  f=>{f.doc.visibilityState='hidden';f.docEvents.visibilitychange();},
+  f=>f.docEvents.playing({target:f.video}),f=>f.link.setAttribute('href','/anime/show/ep-8')]){
+  const f=episodeFixture();
+  f.end();cancel(f);
+  for(let i=0;i<10&&f.timers.length;i++)f.timers.shift()();
+  assert.equal(f.button(),undefined);
+  assert.deepEqual(f.navigations(),[]);
+ }
+});
+test('no automatic navigation when disabled, on the last episode or for another series',()=>{
+ for(const link of ['/anime/show/ep-2','/anime/other/ep-4','https://ad.test/anime/show/ep-4']){
+  const f=episodeFixture(link);f.end();assert.equal(f.button(),undefined);
+ }
+ const f=episodeFixture();f.api.actions.autoNext();f.end();
+ assert.equal(f.button(),undefined);
+ assert.equal(f.storage.get('saturn-next-enabled'),'false');
+});
+test('only the current official player may signal completion and native Autonext cannot race',()=>{
+ const f=episodeFixture(),frame=new f.El('iframe');
+ frame.id='watch-iframe';frame.setAttribute('src','https://play.saturncdn.net/embed/3');
+ frame.contentWindow={postMessage(){}};
+ f.doc.querySelector=s=>s==='iframe#watch-iframe'?frame:null;
+ f.message({type:'ended'},'https://unknown.example',frame.contentWindow);
+ f.message({type:'ended'},'https://play.saturncdn.net',{});
+ assert.equal(f.button(),undefined);
+ let stopped=false;
+ f.events.message({data:{as:'as-embed',type:'ended'},source:frame.contentWindow,
+  origin:'https://play.saturncdn.net',stopImmediatePropagation(){stopped=true;}});
+ assert.equal(stopped,true);
+ assert.ok(f.button());
+ f.key(13);
+ f.message({type:'ended'},'https://play.saturncdn.net',frame.contentWindow);
+ assert.equal(f.button(),undefined);
+});
+test('intro duration is persisted, bounded and never jumps to the end',()=>{
+ const f=episodeFixture();
+ f.api.actions.skipIntro();assert.equal(f.video.currentTime,100);
+ f.api.actions.introDuration();assert.equal(f.storage.get('saturn-intro-seconds'),'105');
+ f.api.actions.skipIntro();assert.equal(f.video.currentTime,205);
+ f.video.currentTime=1390;f.api.actions.skipIntro();assert.equal(f.video.currentTime,1390);
+ const child=fixture('play.saturncdn.net',true);
+ child.doc.querySelector=s=>s==='video'?f.video:null;
+ f.video.currentTime=1;
+ for(const seconds of [-30,1e9,'90'])child.message({type:'skipIntro',seconds});
+ assert.equal(f.video.currentTime,1);
+ child.message({type:'skipIntro',seconds:105});
+ assert.equal(f.video.currentTime,106);
+});
+test('new redirect domains are blocked without breaking episode navigation or history',()=>{
+ const f=fixture(undefined,false,{navigation:true});
+ const unknown='https://new-banner.example/visit';
+ function navigate(url,kind){
+  let stopped=false;
+  f.events.navigate({destination:{url},navigationType:kind,cancelable:true,preventDefault(){stopped=true;}});
+  return stopped;
+ }
+ assert.equal(navigate(unknown,'replace'),true);
+ assert.equal(navigate('/anime/show/ep-3','push'),false);
+ assert.equal(navigate(unknown,'traverse'),false);
+ const meta=new f.El('meta');
+ meta.setAttribute('http-equiv','Refresh');
+ meta.setAttribute('content','0; URL="'+unknown+'"');
+ f.doc.body.appendChild(meta);assert.ok(!meta.parentNode);
+ meta.setAttribute('content','3; url=/anime/show/ep-3');
+ f.doc.body.appendChild(meta);assert.equal(meta.parentNode,f.doc.body);
+ f.api.enabled=false;assert.equal(navigate(unknown,'replace'),false);
 });

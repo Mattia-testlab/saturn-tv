@@ -10,7 +10,7 @@ const userAgent = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (
 
 async function main() {
   const manifest = require('../package.json');
-  assert.equal(manifest.evaluateScriptOnDocumentStart, true);
+  assert.equal(manifest.evaluateScriptOnDocumentStart, false, 'Il launcher deve aprire direttamente il sito');
   const tabs = await (await fetch(debuggerUrl + '/json/list')).json();
   const tab = tabs.find(item => item.type === 'page' && (item.url === 'about:blank' || item.url.startsWith(origin + '/')));
   assert.ok(tab, 'Apri about:blank nel profilo Chrome dedicato al banco');
@@ -81,6 +81,23 @@ async function runSamsungChecks(socket, version) {
   await command('Emulation.setDeviceMetricsOverride', {width:1920,height:1080,deviceScaleFactor:1,mobile:false});
   await command('Network.setUserAgentOverride', {userAgent});
   const source = await fs.readFile(path.join(__dirname, '.browser/saturn-bridge-test.js'), 'utf8');
+  // Standard TizenBrew launch can inject after loading, including on a cold CDN cache.
+  await command('Page.navigate',{url:origin+'/redirect-blank.html'});
+  await waitFor("location.pathname==='/redirect-blank.html' && document.readyState==='complete'");
+  await evaluate("window.fetch=()=>Promise.reject(new Error('offline')); void 0");
+  await evaluate(source);
+  await remoteKey(406,'ColorF3Blue');
+  await waitFor("document.activeElement?.dataset.saturnAction==='adShortcut'");
+  assert.equal(await evaluate('window.__saturnTV.version'),version);
+  console.log('Avvio diretto · modulo caricato a pagina pronta, barra raggiungibile con Blu');
+  // Also exercise early injection when TizenBrew already has the source in memory.
+  assert.equal(await evaluate(`(() => {
+    const meta=document.createElement('meta');
+    meta.httpEquiv='refresh';
+    meta.content='60;url=https://unknown-banner.invalid/';
+    document.head.appendChild(meta);
+    return !meta.isConnected;
+  })()`),true);
   const injection = await command('Page.addScriptToEvaluateOnNewDocument', {source:`
     if (window === window.top && location.origin === '${origin}') {
       window.fixtureDocumentStart = !document.head && !document.body;
