@@ -1,7 +1,7 @@
-/* Saturn TV 0.9.14 — player del sito (Vidstack/JW) · aggiornamento automatico EasyList */
+/* Saturn TV 0.9.15 — player del sito (Vidstack/JW) · protezione alla ripresa */
 (function(root){
   'use strict';
-  var version='0.9.14';
+  var version='0.9.15';
   var adHosts=['subsignsodaic.com','doubleclick.net','googlesyndication.com','adsterra.com','popads.net','popcash.net','073m.com','a-ads.com','wingsmob.com','sowve.com','chagnougroalry.net','acscdn.com','viowrel.com','aqle3.com','sootoarathus.net'];
   var rulesUrl = 'https://raw.githubusercontent.com/Mattia-testlab/saturn-tv/main/ad-domains.json';
   var rulesKey = 'saturn-ad-domains-v1';
@@ -239,7 +239,7 @@
   function sourceMatches(url, source) {
     return url.origin === source || (source.slice(-1) === '/' && url.href.indexOf(source) === 0);
   }
-  function installEpisodeShield(win) {
+  function installPageShield(win) {
     var doc = win.document;
     var observer;
     function mount() {
@@ -273,7 +273,7 @@
     var api={version:version,enabled:true,popups:0,easyListPopups:0,resources:0};win.__saturnTV=api;
     try{api.enabled=win.sessionStorage.getItem('saturn-disabled')!=='1';}catch(e){}
     var episodePage = top && siteHost(host) && /^\/(?:anime|episode)\/[^/]+\/ep-\d+\/?$/.test(pageUrl.pathname);
-    if (episodePage && api.enabled) installEpisodeShield(win);
+    if ((top || player) && api.enabled) installPageShield(win);
     try{if(siteHost(host)&&win.localStorage.getItem('watch:player')!=='vidstack')win.localStorage.setItem('watch:player','vidstack');}catch(e){}
     function easyBlocked(url,type){
       if(!api.enabled || !type || !url) return false;
@@ -306,7 +306,7 @@
       }
     }
     var events=win.addEventListener?win:doc;
-    events.addEventListener('click',guard,true);['pointerdown','pointerup','mousedown','mouseup'].forEach(function(type){events.addEventListener(type,function(e){if(own(e.target))guard(e);},true);});doc.addEventListener('submit',guard,true);doc.addEventListener('auxclick',guard,true);
+    events.addEventListener('click',guard,true);['pointerdown','pointerup','mousedown','mouseup'].forEach(function(type){events.addEventListener(type,function(e){if(own(e.target))guard(e);else if(top&&api.enabled)openEpisodeTarget(e.target,e);},true);});doc.addEventListener('submit',guard,true);doc.addEventListener('auxclick',guard,true);
     if(win.HTMLFormElement){var fp=win.HTMLFormElement.prototype,submit=fp.submit;fp.submit=function(){
       var url=this.getAttribute('action')||win.location.href;
       var target=String(this.getAttribute('target')||'').toLowerCase();
@@ -367,9 +367,11 @@
             api.resources++;
           }
           protectPlayerFrame(el,true);
-          if(api.enabled && el.parentNode && (episodePage || player) && unverifiedCoverFrame(el)){
+          if(api.enabled && el.parentNode && (top || player) && unverifiedCoverFrame(el)){
             var wasFocused = doc.activeElement === el;
-            el.parentNode.removeChild(el);
+            var wrapper = el.parentNode;
+            wrapper.removeChild(el);
+            scanEmptyClickCovers(wrapper);
             api.resources++;
             if(wasFocused) recoverFrameFocus(el);
             return;
@@ -398,6 +400,12 @@
         else{
           scanEmptyClickCovers(target);
           if(record.attributeName==='class'||record.attributeName==='id')scanCosmetics(target);
+          // A previously hidden parent can expose an iframe without changing its src.
+          if(api.enabled && !own(target) && target.querySelectorAll){
+            Array.prototype.forEach.call(target.querySelectorAll('iframe'),function(frame){
+              if(unverifiedCoverFrame(frame))scan(frame);
+            });
+          }
         }
       });
     }).observe(doc,{childList:true,subtree:true,attributes:true,attributeFilter:['src','srcdoc','sandbox','style','class','id']});
@@ -594,6 +602,11 @@
           else if(/^Episodio successivo\b/i.test(title))url=episodeLinks().next;
         }
         if(url){
+          if(event && /^(pointer|mouse)/.test(event.type)){
+            // Keep the native click, but do not expose the preceding gesture to popup handlers.
+            event.stopImmediatePropagation();
+            return true;
+          }
           if(event)prevent(event);
           win.location.assign(url);
           return true;
@@ -751,13 +764,16 @@
       var css=win.getComputedStyle(el),r=el.getBoundingClientRect();return css.position==='fixed'&&css.display!=='none'&&css.visibility!=='hidden'&&css.opacity!=='0'&&css.pointerEvents!=='none'&&r.width>=win.innerWidth*.3&&r.height>=win.innerHeight*.25;
     }
     function scanEmptyClickCovers(scope) {
-      if (!episodePage || !api.enabled || !win.getComputedStyle) return;
+      if ((!top && !player) || !api.enabled || !win.getComputedStyle) return;
       function removeCover(el) {
-        if (el.tagName !== 'DIV' || el.id || el.getAttribute('class') || !el.style ||
-            el.style.position !== 'fixed' || el.style.zIndex !== '2147483647' ||
+        if (el.tagName !== 'DIV' || own(el) || !el.style ||
             (el.parentNode !== doc.documentElement && el.parentNode !== doc.body) ||
             el.firstChild || el.shadowRoot || el.getAttribute('role') || el.getAttribute('tabindex') ||
-            !overlayCandidate(el)) return;
+            insidePlayer(el) || !el.getBoundingClientRect) return;
+        var css = win.getComputedStyle(el);
+        var layer = Number(css.zIndex || el.style.zIndex) || 0;
+        if (css.position !== 'fixed' || layer < 2147483640 || css.pointerEvents === 'none' ||
+            css.visibility === 'hidden' || css.display === 'none') return;
         var rect = el.getBoundingClientRect();
         if (rect.left > 2 || rect.top > 2 || rect.width < win.innerWidth * .97 || rect.height < win.innerHeight * .97) return;
         el.parentNode.removeChild(el);
@@ -795,7 +811,8 @@
       if (rect.width < win.innerWidth*.85 || rect.height < win.innerHeight*.85 ||
           css.display==='none' || css.visibility==='hidden' || css.pointerEvents==='none') return false;
       for (var el=frame;el&&el!==doc.body&&el!==doc.documentElement;el=el.parentNode) {
-        if (win.getComputedStyle(el).position==='fixed') return true;
+        var position = win.getComputedStyle(el).position;
+        if (position==='fixed' || (position==='absolute' && rect.left<=2 && rect.top<=2)) return true;
       }
       return false;
     }
@@ -805,7 +822,7 @@
       if(trustedFrame(frame)){verifyPlayer(frame,false);return;}
       if(!api.enabled)return;
       if(unverifiedCoverFrame(frame)){
-        if((episodePage||player)&&frame.parentNode)scan(frame);
+        if(frame.parentNode)scan(frame);
         else recoverFrameFocus(frame);
         return;
       }
@@ -1128,7 +1145,6 @@
       settingsSync();
       if(siteHost(host))updateAdRules();
       if(doc.readyState&&doc.readyState!=='loading')startEasyListRefresh();
-      doc.addEventListener('visibilitychange',function(){if(doc.visibilityState==='visible')startEasyListRefresh();});
     }
     else if(player){
       var playerReady=function(){
@@ -1138,6 +1154,21 @@
       if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',playerReady);
       else playerReady();
     }
+    function resumePage(){
+      stop();
+      lastBackEvent='';lastBackTime=0;
+      scan(doc);
+      var active=doc.activeElement;
+      // The WindowProxy can survive suspension even when the player document changed.
+      if(top && trustedFrame(active))verifyPlayer(active,true);
+      else reclaimOverlayFocus(active);
+      if(top){settingsSync();startEasyListRefresh();wake();}
+    }
+    doc.addEventListener('visibilitychange',function(){
+      if(doc.visibilityState==='visible')resumePage();
+      else stop();
+    });
+    events.addEventListener('pageshow',function(event){if(event.persisted)resumePage();});
     return api;
   }
   if(typeof module!=='undefined'&&module.exports)module.exports={hostBlocked:hostBlocked,install:install};else install(root);

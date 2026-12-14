@@ -632,3 +632,52 @@ test('the official player accepts and retains EasyList updates only from the tru
  f.message({type:'settings',enabled:false,autoOverlay:true});
  assert.equal(await f.win.fetch('https://child-ad.net/pixels'),'ok');
 });
+
+test('resume rechecks focused player even if it answered before suspension',()=>{
+ const f=fixture(undefined,false,{path:'/anime/test/ep-71'});
+ const frame=new f.El('iframe'), probes=[], timers=[];
+ frame.id='watch-iframe';
+ frame.setAttribute('src','https://play.saturncdn.net/embed/71');
+ frame.contentWindow={postMessage(data){if(data.type==='probe')probes.push(data.id);}};
+ f.doc.querySelector=selector=>selector==='iframe#watch-iframe'?frame:null;
+ f.win.setTimeout=(fn,delay)=>{if(delay===2000)timers.push(fn);return timers.length;};
+ f.doc.body.appendChild(frame);
+ frame.focus();
+ f.docEvents.load({target:frame});
+ f.message({type:'probeReply',id:probes[0]},'https://play.saturncdn.net',frame.contentWindow);
+ f.doc.visibilityState='hidden';
+ f.docEvents.visibilitychange();
+ assert.equal(probes.length,1);
+ f.doc.visibilityState='visible';
+ f.docEvents.visibilitychange();
+ assert.equal(probes.length,2);
+ assert.notEqual(probes[0],probes[1]);
+ f.message({type:'probeReply',id:probes[0]},'https://play.saturncdn.net',frame.contentWindow);
+ timers.at(-1)();
+ assert.equal(f.doc.activeElement.getAttribute('data-saturn-action'),'retryPlayer');
+});
+
+test('restoring the catalogue clears transparent click traps before OK',()=>{
+ const f=fixture(), cover=new f.El('div'), link=new f.El('a');
+ link.setAttribute('href','/anime/test/ep-71');
+ cover.id='random-layer';
+ cover.getBoundingClientRect=()=>({left:0,top:0,width:1280,height:720});
+ f.win.getComputedStyle=()=>({position:'fixed',zIndex:'2147483647',opacity:'0',pointerEvents:'auto'});
+ f.doc.body.appendChild(cover);
+ f.doc.elementFromPoint=()=>cover.parentNode?cover:link;
+ f.events.pageshow({persisted:true});
+ assert.equal(cover.parentNode,null);
+ f.key(13);
+ assert.deepEqual(f.changes.filter(([action])=>action==='navigate'),[['navigate','https://www.animesaturn.net/anime/test/ep-71']]);
+});
+
+test('episode gestures are isolated until the single native click',()=>{
+ const f=fixture(), link=new f.El('a');
+ link.setAttribute('href','/anime/test/ep-71');
+ for(const type of ['pointerdown','mousedown','pointerup','mouseup','click']){
+  let stopped=false;
+  f.events[type]({type,target:link,stopImmediatePropagation(){stopped=true;},preventDefault(){assert.equal(type,'click');}});
+  assert.equal(stopped,true);
+  assert.equal(f.changes.filter(([action])=>action==='navigate').length,type==='click'?1:0);
+ }
+});

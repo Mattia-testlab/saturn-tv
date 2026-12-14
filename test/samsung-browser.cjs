@@ -137,6 +137,28 @@ async function runSamsungChecks(socket, version) {
     await waitFor(`location.pathname === '/anime/recovery/ep-72/' && window.__saturnTV.version === ${JSON.stringify(version)}`);
     console.log('Telecomando Samsung · Indietro da fullscreen, Blu, OK e puntata successiva');
 
+    await waitFor("document.readyState === 'complete'");
+    assert.equal(await evaluate(`(() => {
+      const trap = document.createElement('div');
+      trap.className = 'delayed-cover';
+      trap.style.cssText = 'position:fixed;inset:0;z-index:2147483647;opacity:0';
+      document.body.appendChild(trap);
+      window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+      return !trap.isConnected && !!document.querySelector('#watch-iframe');
+    })()`), true);
+    await evaluate(`(() => {
+      const layer = document.createElement('div');
+      layer.id = 'delayed-ad';
+      layer.style.cssText = 'display:none;position:fixed;inset:0;z-index:2147483647';
+      layer.innerHTML = '<iframe style="width:100%;height:100%" srcdoc="banner"></iframe>';
+      document.body.appendChild(layer);
+      requestAnimationFrame(() => { layer.style.display = 'block'; });
+    })()`);
+    await waitFor("!document.getElementById('delayed-ad')");
+    await remoteKey(406, 'ColorF3Blue');
+    await waitFor("document.activeElement?.dataset.saturnAction === 'adShortcut'");
+    console.log('Ripresa · copertura trasparente, iframe tardivo e telecomando');
+
     const suite = [
       ['/anime/easylist/ep-73/',9],
       ['/anime/test/ep-71/',6],

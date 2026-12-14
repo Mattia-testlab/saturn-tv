@@ -1,4 +1,19 @@
-# Candidata 0.9.14 — aggiornamento automatico EasyList
+# Saturn TV 0.9.15 — ripresa e apertura delle puntate
+
+Il filtro si attiva anche sul catalogo e nel lettore. Alla riapertura
+ricontrolla le coperture trasparenti e i riquadri a schermo intero.
+Se il lettore ha il focus deve rispondere a una nuova verifica entro due
+secondi, altrimenti il telecomando torna su **Riprova lettore**.
+La selezione di una puntata protegge anche gli eventi che precedono il clic.
+
+Premi **Indietro** per chiudere una copertura o uscire dallo schermo intero.
+Con **Blu** controlla che la barra mostri **0.9.15**. Se il lettore rimane
+bloccato, seleziona **Riprova lettore** nella barra della puntata.
+
+Il banco Samsung verifica anche il ripristino della pagina, una copertura
+invisibile e un riquadro pubblicitario che si attiva in ritardo.
+
+# 0.9.14 — aggiornamento automatico EasyList
 
 Saturn TV aggiorna [EasyList](https://easylist.to/easylist/easylist.txt) ed
 [EasyList Italy](https://easylist-downloads.adblockplus.org/easylistitaly.txt)
@@ -38,9 +53,9 @@ passaggio alla puntata successiva. Il banco verifica anche la ricezione delle
 regole in background, il blocco per URL, il filtro dei riquadri e la tutela
 dei controlli video e dei campi di ricerca.
 Il motore è quello del Chrome installato sul Mac. Il collaudo sul firmware
-della UE50AU9070UXZT e il tag stabile restano passaggi separati.
+della UE50AU9070UXZT resta da eseguire.
 
-# Candidata 0.9.13 — filtro all’avvio e recupero del telecomando
+# 0.9.13 — filtro all’avvio e recupero del telecomando
 
 TizenBrew avvia il filtro all’inizio della pagina. Nelle puntate, il modulo
 limita gli script e gli iframe esterni, protegge il lettore originale e toglie
@@ -257,7 +272,7 @@ L’audio del browser di prova è silenziato; non si dichiara verificato l’asc
 Anche le scorciatoie della barra 0.9.1 hanno avviato il video originale (readyState 4)
 e il suo fullscreen nel banco reale sul Mac. La verifica finale sulla Samsung resta necessaria.
 
-`saturn.js` e `saturn-0.9.14.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
+`saturn.js` e `saturn-0.9.15.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
 aggiornabile sono alias di compatibilità; i tag Git pubblicati restano immutati.
 L’esperimento 0.8.0 è archiviato e non è il player attivo. I file legacy sono
 conservati per consultazione e non rientrano nella suite corrente.
