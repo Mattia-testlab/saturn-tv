@@ -175,6 +175,18 @@ async function runSamsungChecks(socket, version) {
     console.log('Telecomando Samsung · Indietro da fullscreen, Blu, OK e puntata successiva');
 
     await waitFor("document.readyState === 'complete'");
+    // Start in the player, then simulate echoes in both the host and the episode.
+    await evaluate("document.getElementById('watch-iframe').focus()");
+    await remoteKey(10009,'BrowserBack');
+    await waitFor("!!document.getElementById('saturn-toolbar')");
+    await evaluate(`parent.dispatchEvent(new KeyboardEvent('keydown',{keyCode:10009,bubbles:true,cancelable:true}))`);
+    await delay(320);
+    await evaluate(`document.dispatchEvent(Object.assign(new Event('tizenhwkey',{cancelable:true}),{keyName:'back'}))`);
+    await delay(650);
+    assert.equal(await evaluate("!!document.getElementById('saturn-toolbar')"),true);
+    await remoteKey(10009,'BrowserBack');
+    await waitFor("!document.getElementById('saturn-toolbar')");
+    console.log('Indietro · menu stabile dopo segnali da lettore, pagina e Tizen, seconda pressione chiude');
     assert.equal(await evaluate(`(() => {
       const trap = document.createElement('div');
       trap.className = 'delayed-cover';

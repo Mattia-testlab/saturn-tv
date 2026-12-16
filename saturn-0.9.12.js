@@ -1,7 +1,7 @@
-/* Saturn TV 0.9.20 — player del sito (Vidstack/JW) · protezione, sigla e puntata successiva */
+/* Saturn TV 0.9.21 — player del sito (Vidstack/JW) · protezione, sigla e puntata successiva */
 (function saturnModule(root){
   'use strict';
-  var version='0.9.20';
+  var version='0.9.21';
   var adHosts=['subsignsodaic.com','doubleclick.net','googlesyndication.com','adsterra.com','popads.net','popcash.net','073m.com','a-ads.com','wingsmob.com','sowve.com','chagnougroalry.net','acscdn.com','viowrel.com','aqle3.com','sootoarathus.net'];
   var rulesUrl = 'https://raw.githubusercontent.com/Mattia-testlab/saturn-tv/main/ad-domains.json';
   var rulesKey = 'saturn-ad-domains-v1';
@@ -932,7 +932,7 @@
     }
     function watchPlaybackRequest(frame,data){
       finishPlaybackRequest();
-      var request={id:++playbackSequence,source:frame.contentWindow,page:win.location.href};
+      var request={menu:bar,id:++playbackSequence,source:frame.contentWindow,page:win.location.href};
       playbackRequest=request;
       data.playId=request.id;
       request.timer=win.setTimeout(function(){
@@ -942,25 +942,25 @@
           playbackFailure(frame);
       },4000);
     }
-    function playbackResult(id,success){
+    function playbackResult(id,success,menu){
       if(player && !top){
         win.parent.postMessage({saturnTV:1,type:'playResult',playId:id,success:success},'https://www.animesaturn.net');
       }else if(!success)playbackFailure(null);
-      else if(bar)close();
+      else if(bar && bar===menu)close();
     }
     function nativePlayback(id){
-      var video=doc.querySelector('#vidstack-player video,.jw-media video')||doc.querySelector('video');
+      var menu=bar,video=doc.querySelector('#vidstack-player video,.jw-media video')||doc.querySelector('video');
       if(!video){playbackResult(id,false);return;}
       try{
         if(!video.paused && !video.ended){
           video.pause();
-          playbackResult(id,true);
+          playbackResult(id,true,menu);
           return;
         }
         var started=video.play();
         if(started && started.then){
-          started.then(function(){playbackResult(id,true);},function(){playbackResult(id,false);});
-        }else playbackResult(id,true);
+          started.then(function(){playbackResult(id,true,menu);},function(){playbackResult(id,false);});
+        }else playbackResult(id,true,menu);
       }catch(e){playbackResult(id,false);}
     }
     function playSurface(el,x,y){
@@ -1441,16 +1441,36 @@
       else hover(target.el,target.x,target.y);
     }
     function tick(time){
-      raf=null;if(bar||fullscreen()||Date.now()-lastKey>900){stop();return;}
-      var x=(held[39]?1:0)-(held[37]?1:0),y=(held[40]?1:0)-(held[38]?1:0);if(!x&&!y){lastTick=0;motionStarted=0;return;}
-      var heldFor=Date.now()-motionStarted,ramp=Math.min(1,Math.max(0,heldFor-120)/850),speed=heldFor<120?0:(90+510*ramp*ramp)*cursorSpeed/500;
-      var distance=(lastTick?Math.min(time-lastTick,40):0)*speed/1000/(x&&y?1.414:1);lastTick=time;if(distance)move(x*distance,y*distance);raf=win.requestAnimationFrame(tick);
+      raf=null;
+      var now=Date.now();
+      if(bar||fullscreen()||now-lastKey>900){stop();return;}
+      var x=(held[39]?1:0)-(held[37]?1:0),y=(held[40]?1:0)-(held[38]?1:0);
+      if(!x&&!y){stop();return;}
+      // Short taps stay at four pixels. Ease into the cruise speed and
+      // scale long sweeps to the viewport, including 1080p TV layouts.
+      var elapsed=now-motionStarted;
+      var ramp=Math.min(1,Math.max(0,(elapsed-100)/750));
+      var cruise=Math.max(600,Math.min(1500,win.innerWidth*.47));
+      var speed=(90+(cruise-90)*ramp*ramp*(3-2*ramp))*cursorSpeed/500;
+      var dt=lastTick?Math.min(40,Math.max(0,time-lastTick)):0;
+      lastTick=time;
+      if(elapsed>=100 && dt){
+        var distance=speed*dt/1000*(x&&y?Math.SQRT1_2:1);
+        move(x*distance,y*distance);
+      }
+      raf=win.requestAnimationFrame(tick);
     }
     function arrow(code){
-      lastKey=Date.now();if(!motionStarted)motionStarted=lastKey;
-      var opposite={37:39,39:37,38:40,40:38}[code];if(held[opposite]){delete held[opposite];motionStarted=lastKey;}
-      if(!held[code])move(code===37?-4:code===39?4:0,code===38?-4:code===40?4:0);
-      held[code]=true;if(win.requestAnimationFrame&&raf===null)raf=win.requestAnimationFrame(tick);
+      lastKey=Date.now();
+      var opposite={37:39,39:37,38:40,40:38}[code];
+      if(held[opposite]){delete held[opposite];motionStarted=0;lastTick=0;}
+      if(!motionStarted)motionStarted=lastKey;
+      if(!held[code]){
+        wake();
+        move(code===37?-4:code===39?4:0,code===38?-4:code===40?4:0);
+      }else if(lastKey-motionStarted>2500)wake();
+      held[code]=true;
+      if(win.requestAnimationFrame&&raf===null)raf=win.requestAnimationFrame(tick);
     }
     function editing(target){return target&&(target.isContentEditable||/^(SELECT|TEXTAREA)$/.test(target.tagName)||(target.tagName==='INPUT'&&!/^(button|submit|reset|checkbox|radio|range|image|hidden|color|file)$/i.test(target.type||'text')));}
     function leaveEditing(target){stop();if(target&&target.blur&&doc.activeElement===target)target.blur();wake();}
@@ -1508,17 +1528,35 @@
       }
       return false;
     }
-    function key(event){
+    // The episode is the common destination for keys from the launcher,
+    // the focused document and the CDN player. Coalesce only at that point.
+    var lastBack=null;
+    function duplicateBack(source,repeat){
+      if(repeat)return true;
+      var now=Date.now();
+      if(lastBack){
+        var elapsed=now-lastBack.at;
+        var paired=lastBack.source!==source && (source==='hardware'||lastBack.source==='hardware');
+        var gap=paired?500:lastBack.released?150:400;
+        if(elapsed>=0 && elapsed<gap)return true;
+      }
+      lastBack={source:source,at:now,released:false};
+      return false;
+    }
+    function key(event,source){
       if(episodeHost){
         prevent(event);
         try{
           var controller=episodeHost.contentWindow.__saturnTV;
-          if(controller && controller.handleKey)controller.handleKey(event);
+          if(controller && controller.handleKey)controller.handleKey(event,source||'host');
           else if(keyCode(event)===10009)win.location.replace(homeUrl);
         }catch(e){win.location.replace(homeUrl);}
         return;
       }
       var code=keyCode(event),target=event.target||doc.activeElement;
+      if(code===10009 && duplicateBack(source||'keyboard',event.repeat)){
+        prevent(event);return;
+      }
       if(countdown){
         prevent(event);
         if(!event.repeat && [13,27,10009,406,413].indexOf(code)!==-1)cancelNext();
@@ -1587,24 +1625,22 @@
         if(selected){focus(selected);if(selected.scrollIntoView)selected.scrollIntoView({block:'nearest'});}return;
       }
       if([37,38,39,40,13].indexOf(code)===-1||!doc.elementFromPoint)return;
-      prevent(event);wake();if(code===13){if(!event.repeat)activate();}else arrow(code);
+      prevent(event);if(code===13){wake();if(!event.repeat)activate();}else arrow(code);
     }
     api.handleKey=key;
-    var lastBackEvent = '', lastBackTime = 0;
-    function dispatchRemote(event, hardware) {
-      var isBack = hardware || keyCode(event) === 10009;
-      if (isBack) {
-        var source = hardware ? 'hardware' : 'keyboard', now = Date.now();
-        if (source !== lastBackEvent && now - lastBackTime < 300) { prevent(event); return; }
-        lastBackTime = now; lastBackEvent = source;
-      }
-      if (hardware) {
-        key({keyCode:10009,target:doc.activeElement,preventDefault:function(){event.preventDefault();},stopImmediatePropagation:function(){event.stopImmediatePropagation();}});
-      } else key(event);
-    }
-    events.addEventListener('keydown',function(event){dispatchRemote(event,false);},true);
-    doc.addEventListener('tizenhwkey',function(event){if(event.keyName==='back')dispatchRemote(event,true);},true);
-    api.releaseKey=function(code){delete held[code];};
+    events.addEventListener('keydown',function(event){key(event);},true);
+    doc.addEventListener('tizenhwkey',function(event){
+      if(event.keyName==='back')key({keyCode:10009,target:doc.activeElement,
+        preventDefault:function(){event.preventDefault();},
+        stopImmediatePropagation:function(){event.stopImmediatePropagation();}
+      },'hardware');
+    },true);
+    api.releaseKey=function(code){
+      if(code===10009 && lastBack)lastBack.released=true;
+      if(!held[code])return;
+      delete held[code];
+      if(!held[37]&&!held[38]&&!held[39]&&!held[40])stop();
+    };
     events.addEventListener('keyup',function(e){
       var code=keyCode(e);
       if(episodeHost){
@@ -1659,12 +1695,13 @@
           handOffPlayback();
           settingsSync();syncEasyLists(Array.isArray(data.easyVersions)?data.easyVersions:null);var queued=pendingPlayer;pendingPlayer=[];queued.forEach(function(item){if(Date.now()-item.time<5000&&item.page===win.location.href)sendPlayer(item.data);});}
         else if(data.type==='playResult'){
+          var requestedMenu=playbackRequest && playbackRequest.menu;
           if(data.playId!==undefined){
             if(!playbackRequest || data.playId!==playbackRequest.id || event.source!==playbackRequest.source)return;
             finishPlaybackRequest();
           }
           if(data.success===false)playbackFailure(frame);
-          else if(data.success===true && bar && view==='main')close();
+          else if(data.success===true && data.playId!==undefined && bar && bar===requestedMenu && view==='main')close();
         }
         else if(data.type==='playing')rememberPlayback();
         else if(data.type==='ended')startNext();
@@ -1684,8 +1721,8 @@
           if(data.action==='undoOverlay'&&data.success===true){setAuto(false);settingsSync();}
           refreshLabels();report(data.message||'Operazione completata.');
         }
-        else if(data.type==='key'&&[37,38,39,40,13,10009,405,406,412,415,417,10252].indexOf(data.code)!==-1)key({keyCode:data.code,target:frame,repeat:!!data.repeat,preventDefault:function(){},stopImmediatePropagation:function(){}});
-        else if(data.type==='keyup')delete held[data.code];
+        else if(data.type==='key'&&[37,38,39,40,13,10009,405,406,412,415,417,10252].indexOf(data.code)!==-1)key({keyCode:data.code,target:frame,repeat:!!data.repeat,preventDefault:function(){},stopImmediatePropagation:function(){}},'player');
+        else if(data.type==='keyup')api.releaseKey(data.code);
       }else if(player&&event.source===win.parent&&event.origin==='https://www.animesaturn.net'){
         if(data.type==='skipIntro'){
           win.parent.postMessage({saturnTV:1,type:'introResult',success:seekIntro(data.seconds)},'https://www.animesaturn.net');
@@ -1769,7 +1806,7 @@
     }
     function resumePage(){
       stop();
-      lastBackEvent='';lastBackTime=0;
+      lastBack=null;
       scan(doc);
       var active=doc.activeElement;
       // The WindowProxy can survive suspension even when the player document changed.

@@ -1,3 +1,19 @@
+# Saturn TV 0.9.21 — Indietro e movimento della freccia
+
+Premi brevemente **Indietro** per aprire il menu. Premilo di nuovo per
+chiuderlo. Se sei a schermo intero, la prima pressione esce dal video
+a schermo intero. I segnali duplicati del lettore, della pagina e del
+telecomando vengono raggruppati. Una conferma tardiva di Play non chiude
+un menu aperto dopo il comando.
+
+Un tocco sulle frecce sposta il cursore di 4 pixel. Tieni premuto per
+accelerare gradualmente. Al rilascio si ferma e il tocco successivo
+riparte a velocità ridotta. Puoi regolare la velocità in **Altro → Cursore**.
+
+Verificato su Chrome con profilo Samsung Tizen 6.0 e puntata 83 di Black
+Clover. In tre prove il menu è rimasto aperto dopo i segnali duplicati
+e si è chiuso alla pressione successiva. Il test non usa una TV fisica.
+
 # Saturn TV 0.9.20 — apertura protetta e barra del tempo
 
 Con il filtro attivo, quando scegli una puntata sullo stesso sito, Saturn TV
@@ -105,7 +121,7 @@ secondi, altrimenti il telecomando torna su **Riprova lettore**.
 La selezione di una puntata protegge anche gli eventi che precedono il clic.
 
 Premi **Indietro** per chiudere una copertura o uscire dallo schermo intero.
-Con **Blu** controlla che la barra mostri **0.9.20**. Se il lettore rimane
+Con **Blu** controlla che la barra mostri **0.9.21**. Se il lettore rimane
 bloccato, seleziona **Riprova lettore** nella barra della puntata.
 
 Il banco Samsung verifica anche il ripristino della pagina, una copertura
@@ -369,7 +385,7 @@ L’audio del browser di prova è silenziato; non si dichiara verificato l’asc
 Anche le scorciatoie della barra 0.9.1 hanno avviato il video originale (readyState 4)
 e il suo fullscreen nel banco reale sul Mac. La verifica finale sulla Samsung resta necessaria.
 
-`saturn.js` e `saturn-0.9.20.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
+`saturn.js` e `saturn-0.9.21.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
 aggiornabile sono alias di compatibilità; i tag Git pubblicati restano immutati.
 L’esperimento 0.8.0 è archiviato e non è il player attivo. I file legacy sono
 conservati per consultazione e non rientrano nella suite corrente.

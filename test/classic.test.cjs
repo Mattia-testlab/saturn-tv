@@ -1,6 +1,17 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {install,hostBlocked}=require('../saturn.js');
+// Distinct taps include release and a realistic interval. Tests for duplicate
+// signals dispatch the individual events directly.
+function backPress(t){
+ let now=1000;t.mock.method(Date,'now',()=>now);
+ return f=>{
+  now+=230;
+  const handled=f.key(10009);
+  f.events.keyup({keyCode:10009,preventDefault(){},stopImmediatePropagation(){}});
+  return handled;
+ };
+}
 function fixture(host='www.animesaturn.net',child=false,options={}){
  const events={},docEvents={},sent=[],changes=[],storage=new Map(options.storage);let doc;
  class El{
@@ -49,9 +60,10 @@ test('disabled filter preserves ordinary open/fetch',async()=>{
 test('dynamic ad resources are rejected without blocking the player iframe',()=>{
  const f=fixture(),parent=new f.El('div'),ad=new f.El('script'),frame=new f.El('iframe');ad.setAttribute('src','https://acscdn.com/code');frame.setAttribute('src','https://play.saturncdn.net/embed/176');parent.appendChild(ad);parent.appendChild(frame);assert.deepEqual(parent.children,[frame]);
 });
-test('Back restores the complete quick menu without a custom playback panel',()=>{
+test('Back restores the complete quick menu without a custom playback panel',t=>{
+ const back=backPress(t);
  const f=fixture();assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'||e.id==='saturn-cinema-controls'||e.id==='saturn-menu'));
- f.key(10009);const bar=f.doc.body.children.find(e=>e.id==='saturn-toolbar');assert.ok(bar);const labels=bar.children.filter(e=>e.tagName==='BUTTON').map(e=>e.textContent);assert.deepEqual(labels,['Play / Pausa','Schermo intero','Puntata prec.','Puntata succ.','Ultima puntata','Altro','Nascondi annuncio']);f.key(10009);assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'));
+ back(f);const bar=f.doc.body.children.find(e=>e.id==='saturn-toolbar');assert.ok(bar);const labels=bar.children.filter(e=>e.tagName==='BUTTON').map(e=>e.textContent);assert.deepEqual(labels,['Play / Pausa','Schermo intero','Puntata prec.','Puntata succ.','Ultima puntata','Altro','Nascondi annuncio']);back(f);assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'));
 });
 test('first OK inside the player forwards a pointer click before playback',()=>{
  const f=fixture('play.saturncdn.net',true);assert.equal(f.key(13),true);assert.equal(f.sent[0].data.type,'key');assert.equal(f.sent[0].data.code,13);
@@ -102,8 +114,9 @@ test('key names preserve press/release when a browser reports keyCode zero',()=>
  const f=fixture('play.saturncdn.net',true);f.events.keydown({keyCode:0,key:'ArrowRight',preventDefault(){},stopImmediatePropagation(){}});f.events.keyup({keyCode:0,key:'ArrowRight',preventDefault(){},stopImmediatePropagation(){}});assert.deepEqual(f.sent.map(m=>[m.data.type,m.data.code]),[['key',39],['keyup',39]]);
 });
 function barButtons(f){const bar=f.doc.body.children.find(e=>e.id==='saturn-toolbar');return bar?bar.children.filter(e=>e.tagName==='BUTTON'):[];}
-test('settings, favorites and tools are restored and Back returns to the main bar',()=>{
- const f=fixture();f.key(10009);f.api.actions.settings();assert.ok(barButtons(f).some(b=>b.getAttribute('data-saturn-action')==='resume'));assert.ok(barButtons(f).some(b=>b.getAttribute('data-saturn-action')==='favorites'));f.api.actions.tools();assert.ok(barButtons(f).some(b=>b.getAttribute('data-saturn-action')==='undoOverlay'));f.key(10009);assert.equal(barButtons(f)[0].getAttribute('data-saturn-action'),'toggleVideo');f.key(10009);assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'));
+test('settings, favorites and tools are restored and Back returns to the main bar',t=>{
+ const back=backPress(t);
+ const f=fixture();back(f);f.api.actions.settings();assert.ok(barButtons(f).some(b=>b.getAttribute('data-saturn-action')==='resume'));assert.ok(barButtons(f).some(b=>b.getAttribute('data-saturn-action')==='favorites'));f.api.actions.tools();assert.ok(barButtons(f).some(b=>b.getAttribute('data-saturn-action')==='undoOverlay'));back(f);assert.equal(barButtons(f)[0].getAttribute('data-saturn-action'),'toggleVideo');back(f);assert.ok(!f.doc.body.children.some(e=>e.id==='saturn-toolbar'));
 });
 test('existing favorites and the last episode survive the restored menu',()=>{
  const f=fixture();f.storage.set('saturn-favorites',JSON.stringify([{url:'https://www.animesaturn.net/anime/old/ep-3',title:'Salvato prima'},{url:'javascript:alert(1)',title:'Unsafe'}]));f.api.actions.favorites();assert.ok(barButtons(f).some(b=>b.textContent==='Salvato prima'));assert.ok(!barButtons(f).some(b=>b.textContent==='Unsafe'));
@@ -143,10 +156,11 @@ test('Samsung IME Done and Cancel release editable focus without cancelling nati
   f.doc.elementFromPoint=()=>null;assert.equal(f.key(39),true);
  }
 });
-test('Back first leaves search, then opens and closes the complete bar without refocusing search',()=>{
+test('Back first leaves search, then opens and closes the complete bar without refocusing search',t=>{
+ const back=backPress(t);
  const f=fixture(),input=new f.El('input');input.blur=()=>{f.doc.activeElement=f.doc.body;};input.focus();
- assert.equal(f.key(10009),true);assert.equal(f.doc.activeElement,f.doc.body);assert.equal(barButtons(f).length,0);
- f.key(10009);assert.equal(barButtons(f).length,7);f.key(10009);assert.equal(barButtons(f).length,0);assert.notEqual(f.doc.activeElement,input);
+ assert.equal(back(f),true);assert.equal(f.doc.activeElement,f.doc.body);assert.equal(barButtons(f).length,0);
+ back(f);assert.equal(barButtons(f).length,7);back(f);assert.equal(barButtons(f).length,0);assert.notEqual(f.doc.activeElement,input);
  // Opening the bar directly from a focused field must not restore the keyboard on close.
  input.focus();f.api.actions.main();f.api.actions.close();assert.notEqual(f.doc.activeElement,input);
 });
@@ -382,22 +396,24 @@ test('changing episode uses canonical watch links directly, without triggering s
  assert.equal(siteClicks,0);
  assert.deepEqual(f.changes.filter(row=>row[0]==='navigate').map(row=>row[1]),[71,74,71].map(n=>'https://www.animesaturn.net/anime/black-clover-FvRae/ep-'+n));
 });
-test('Back requests an explicit iframe fullscreen exit and remains usable after iframe replacement',()=>{
+test('Back requests an explicit iframe fullscreen exit and remains usable after iframe replacement',t=>{
+ const back=backPress(t);
  const f=fixture(),sent=[],frame=new f.El('iframe');frame.id='watch-iframe';frame.src='https://play.saturncdn.net/embed/123';frame.contentWindow={postMessage(data){sent.push(data);}};
  f.doc.querySelector=selector=>selector==='iframe#watch-iframe'?frame:null;
  f.message({type:'fullscreen',active:true},'https://play.saturncdn.net',frame.contentWindow);
- assert.equal(f.key(10009),true);assert.deepEqual(sent.map(d=>d.type),['exitFullscreen']);
+ assert.equal(back(f),true);assert.deepEqual(sent.map(d=>d.type),['exitFullscreen']);
  f.message({type:'fullscreen',active:true},'https://play.saturncdn.net',frame.contentWindow);
  frame.contentWindow={postMessage(data){sent.push(data);}};
- assert.equal(f.key(10009),true);assert.ok(barButtons(f).some(b=>b.textContent==='Nascondi annuncio'));
+ assert.equal(back(f),true);assert.ok(barButtons(f).some(b=>b.textContent==='Nascondi annuncio'));
 });
-test('foreign fullscreen overlay iframe loses focus to the reachable ad control',()=>{
+test('foreign fullscreen overlay iframe loses focus to the reachable ad control',t=>{
+ const back=backPress(t);
  const f=fixture(),frame=new f.El('iframe');frame.setAttribute('src','https://unknown-ad.com/view');
  frame.getBoundingClientRect=()=>({width:1280,height:720});
  f.win.getComputedStyle=()=>({position:'fixed',display:'block',visibility:'visible',opacity:'1',pointerEvents:'auto'});
  frame.focus();f.docEvents.load({target:frame});
  assert.equal(f.doc.activeElement.getAttribute('data-saturn-action'),'adShortcut');
- f.key(10009);assert.notEqual(f.doc.activeElement,frame);f.key(10009);assert.ok(barButtons(f).length);
+ back(f);assert.notEqual(f.doc.activeElement,frame);back(f);assert.ok(barButtons(f).length);
 });
 
 test('episode shield rejects an unknown foreign frame while permitting the player and CAPTCHA frame',()=>{
@@ -987,4 +1003,66 @@ test('hosted episode uses site keys until the CDN module acknowledges the probe'
  assert.equal(sent.at(-1).action,'toggleVideo');
  assert.equal(frame.style.pointerEvents,'');
  assert.equal(sent.filter(data=>data.as==='as-watch').length,4);
+});
+
+test('one Back from the remote, player and hardware stays open until the next press',t=>{
+ let now=1000;t.mock.method(Date,'now',()=>now);
+ const f=fixture(),frame=new f.El('iframe');
+ frame.id='watch-iframe';frame.src='https://play.saturncdn.net/embed/83';frame.contentWindow={postMessage(){}};
+ f.doc.querySelector=s=>s==='iframe#watch-iframe'?frame:null;
+ const back={keyCode:10009,preventDefault(){},stopImmediatePropagation(){}};
+ f.events.keydown(back);
+ assert.ok(barButtons(f).length);
+ now+=30;f.events.keydown(back);
+ assert.ok(barButtons(f).length,'duplicate keydown closed menu');
+ f.events.keyup(back);
+ now+=30;f.message({type:'key',code:10009},'https://play.saturncdn.net',frame.contentWindow);
+ assert.ok(barButtons(f).length,'player echo closed menu');
+ now+=260;f.docEvents.tizenhwkey({...back,keyName:'back'});
+ assert.ok(barButtons(f).length,'delayed hardware echo closed menu');
+ now+=350;f.key(10009);assert.equal(barButtons(f).length,0);
+});
+test('a late Play confirmation cannot dismiss a newly opened menu',()=>{
+ const f=fixture(undefined,false,{path:'/anime/a/ep-83'}),frame=new f.El('iframe'),sent=[];
+ frame.id='watch-iframe';frame.src='https://play.saturncdn.net/embed/83';frame.contentWindow={postMessage(d){sent.push(d);}};
+ f.doc.querySelector=s=>s==='iframe#watch-iframe'?frame:null;
+ f.key(415);const {playId}=sent.at(-1);
+ f.key(10009);
+ f.message({type:'playResult',success:true,playId},'https://play.saturncdn.net',frame.contentWindow);
+ assert.ok(barButtons(f).length);
+});
+test('a second tap before the next animation frame starts at fine speed',t=>{
+ let now=1000;t.mock.method(Date,'now',()=>now);
+ const f=fixture(),frames=new Map();let id=0;
+ f.doc.elementFromPoint=()=>null;
+ f.win.requestAnimationFrame=fn=>{frames.set(++id,fn);return id;};
+ f.win.cancelAnimationFrame=i=>frames.delete(i);
+ function step(){now+=16;const batch=[...frames.values()];frames.clear();batch.forEach(fn=>fn(now));}
+ const x=()=>parseFloat(f.doc.body.children.find(e=>e.id==='saturn-pointer').style.transform.split('(')[1]);
+ for(let i=0;i<60;i++){if(i%6===0)f.key(39);step();}
+ f.events.keyup({keyCode:39,preventDefault(){},stopImmediatePropagation(){}});
+ const start=x();f.key(37);step();step();
+ assert.equal(x(),start-4);
+});
+test('a late local play promise preserves a reopened menu',async()=>{
+ const f=fixture(undefined,false,{path:'/anime/a/ep-83'});
+ let resolve;
+ const video={paused:true,play(){return new Promise(done=>{resolve=done;});}};
+ f.doc.querySelector=s=>s==='video'?video:null;
+ f.api.actions.main();f.api.actions.toggleVideo();
+ f.api.actions.close();f.key(10009);
+ const button=barButtons(f)[0];
+ resolve();await Promise.resolve();
+ assert.ok(button);assert.equal(barButtons(f)[0],button);
+});
+test('hardware-only duplicate and held Back do not toggle the menu',t=>{
+ let now=1000;t.mock.method(Date,'now',()=>now);
+ const f=fixture(),hardware={keyName:'back',preventDefault(){},stopImmediatePropagation(){}};
+ f.docEvents.tizenhwkey(hardware);
+ now+=225;f.docEvents.tizenhwkey(hardware);
+ assert.ok(barButtons(f).length);
+ now+=500;f.events.keydown({...hardware,keyCode:10009,repeat:true});
+ assert.ok(barButtons(f).length);
+ now+=250;f.docEvents.tizenhwkey(hardware);
+ assert.equal(barButtons(f).length,0);
 });
