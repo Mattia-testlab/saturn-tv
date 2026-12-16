@@ -17,7 +17,10 @@ fs.copyFileSync(path.join(__dirname,'browser/early-shield.html'),path.join(episo
 const recovery=path.join(out,'anime','recovery','ep-71');fs.mkdirSync(recovery,{recursive:true});
 fs.copyFileSync(path.join(__dirname,'browser/episode-recovery.html'),path.join(recovery,'index.html'));
 const next=path.join(out,'anime','recovery','ep-72');fs.mkdirSync(next,{recursive:true});
-fs.copyFileSync(path.join(__dirname,'browser/episode-recovery.html'),path.join(next,'index.html'));
+// The launcher may only attach to the initial about:blank document.
+const withoutModule=fs.readFileSync(path.join(__dirname,'browser/episode-recovery.html'),'utf8')
+  .replace('<script src="/saturn-bridge-test.js"></script>','');
+fs.writeFileSync(path.join(next,'index.html'),withoutModule);
 const easyList=path.join(out,'anime','easylist','ep-73');fs.mkdirSync(easyList,{recursive:true});
 fs.copyFileSync(path.join(__dirname,'browser/easylist.html'),path.join(easyList,'index.html'));
 fs.writeFileSync(path.join(out,'shield-probe.js'),'window.shieldProbe=(window.shieldProbe||0)+1;');

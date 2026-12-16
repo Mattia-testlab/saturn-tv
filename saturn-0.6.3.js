@@ -1,5 +1,5 @@
 /* Saturn TV 0.9.20 — player del sito (Vidstack/JW) · protezione, sigla e puntata successiva */
-(function(root){
+(function saturnModule(root){
   'use strict';
   var version='0.9.20';
   var adHosts=['subsignsodaic.com','doubleclick.net','googlesyndication.com','adsterra.com','popads.net','popcash.net','073m.com','a-ads.com','wingsmob.com','sowve.com','chagnougroalry.net','acscdn.com','viowrel.com','aqle3.com','sootoarathus.net'];
@@ -404,6 +404,11 @@
       if (!top || !trustedFrame(frame)) return;
       originalPlayer = {frame:frame, page:win.location.href, url:frameSource(frame).href};
       if (!api.enabled) return;
+      if(episodePage && win!==win.top && frame.style && frame.__saturnPointer===undefined &&
+         !(playerProbe && playerProbe.frame===frame && playerProbe.ready)){
+        frame.__saturnPointer=frame.style.pointerEvents||'';
+        frame.style.pointerEvents='none';
+      }
       var current = frame.getAttribute('sandbox');
       var permissions = frame.hasAttribute('sandbox') ? (current || '').split(/\s+/).filter(function(permission) {
         return permission && !/^(allow-popups(?:-to-escape-sandbox)?|allow-top-navigation(?:-.*)?)$/i.test(permission);
@@ -762,19 +767,37 @@
       frame.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');
       frame.setAttribute('allowfullscreen','');
       frame.style.cssText='position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;background:#101820;z-index:2147483647';
-      frame.addEventListener('load',function(){
+      function prepareEpisode(loaded){
         if(episodeHost!==frame)return;
         try{
           var child=frame.contentWindow;
           if(child.location.href==='about:blank')return;
           if(child.location.origin===pageUrl.origin){
+            // Some launchers only see the initial about:blank context.
+            // Start the same module in the episode's own realm so messages
+            // to the player carry the episode window as their source.
+            if(!child.__saturnTV && child.document.head){
+              var script=child.document.createElement('script');
+              script.textContent='('+saturnModule.toString()+')(window);';
+              child.document.head.appendChild(script);
+              script.parentNode.removeChild(script);
+            }
             if(doc.activeElement!==frame)focus(frame);
             return;
           }
         }catch(e){}
         // An external redirect or a refused embed must not trap the remote.
-        win.location.replace(homeUrl);
-      });
+        if(loaded)win.location.replace(homeUrl);
+      }
+      frame.addEventListener('load',function(){prepareEpisode(true);});
+      // Don't wait for ads and video resources before installing the remote.
+      var attempts=0;
+      function prepareEarly(){
+        prepareEpisode(false);
+        try{if(frame.contentWindow.__saturnTV)return;}catch(e){return;}
+        if(++attempts<40)win.setTimeout(prepareEarly,100);
+      }
+      win.setTimeout(prepareEarly,100);
       frame.src=page.url;
       doc.body.appendChild(frame);
       focus(frame);
@@ -1003,7 +1026,24 @@
       }
       return true;
     }
+    function protectedPoint(x,y){
+      if(!episodePage || !api.enabled || win===win.top || bar || countdown)return null;
+      var frame=currentPlayer();
+      if(!trustedFrame(frame) || frame.__saturnPointer===undefined || !frame.getBoundingClientRect)return null;
+      var r=frame.getBoundingClientRect();
+      if(!(x>=r.left && y>=r.top && x<r.left+r.width && y<r.top+r.height))return null;
+      return {frame:frame,x:x-r.left,y:y-r.top};
+    }
     function guardPlay(event){
+      var point=protectedPoint(event.clientX,event.clientY);
+      if(point){
+        event.stopImmediatePropagation();
+        if(event.type==='click'){
+          event.preventDefault();
+          sendPlayer({saturnTV:1,type:'click',x:point.x,y:point.y});
+        }
+        return true;
+      }
       if(seekSurface(event.target,event.clientX,event.clientY,event.type==='click')){
         prevent(event);return true;
       }
@@ -1016,7 +1056,41 @@
       }
       return true;
     }
+    // A single TizenBrew debugging session may not reach a separate CDN
+    // process. Use the site's own keyboard protocol only until a handshake.
+    function embeddedKey(frame,data){
+      if(!api.enabled || !episodePage || win===win.top || !top ||
+         (playerProbe && playerProbe.frame===frame && playerProbe.ready))return false;
+      var key='',code='';
+      if(data.type==='click'){
+        var rect=frame.getBoundingClientRect();
+        if(!(rect.width>0 && rect.height>0))return false;
+        if(data.y>=rect.height*.84 && data.y<=rect.height*.94){
+          var digit=Math.min(9,Math.max(0,Math.round((data.x/rect.width-.02)/.96*10)));
+          key=String(digit);code='Digit'+digit;
+        }else if(data.y>=rect.height*.94 && data.x>rect.width*.85){
+          key='f';code='KeyF';
+        }else if(data.y<rect.height*.94 || data.x<rect.width*.12){
+          key='k';code='KeyK';
+        }else return false;
+      }else if(data.type==='uiControl'){
+        if(data.action==='toggleVideo'){key='k';code='KeyK';}
+        else if(data.action==='fullscreen'){key='f';code='KeyF';}
+        else if(data.action==='status'){
+          report('Comandi del sito · barra del tempo a passi del 10%.');
+          return true;
+        }
+      }else if(data.type==='key' && (data.code===37 || data.code===39)){
+        key=code=data.code===37?'ArrowLeft':'ArrowRight';
+      }
+      if(!key)return false;
+      finishPlaybackRequest();
+      frame.contentWindow.postMessage({as:'as-watch',type:'key',key:key,code:code},playerOrigin);
+      if(bar)close();
+      return true;
+    }
     function sendPlayer(data){var frame=doc.querySelector&&doc.querySelector('iframe#watch-iframe');if(!trustedFrame(frame)){if(data.type==='uiControl'){pendingPlayer=pendingPlayer.filter(function(item){return item.data.action!==data.action&&Date.now()-item.time<5000&&item.page===win.location.href;});pendingPlayer.push({data:data,time:Date.now(),page:win.location.href});}return false;}
+      if(embeddedKey(frame,data))return true;
       if(api.enabled && (data.type==='click'||(data.type==='uiControl' && data.action==='toggleVideo')))watchPlaybackRequest(frame,data);
       frame.contentWindow.postMessage(data,playerOrigin);
       return true;
@@ -1316,6 +1390,8 @@
     function playerStatus(){var video=doc.querySelector('video');return{ready:video?video.readyState:0,paused:video?video.paused:true,time:video?Math.floor(video.currentTime||0):0,width:video?video.videoWidth||0:0,height:video?video.videoHeight||0:0,error:video&&video.error?'MediaError '+video.error.code:''};}
     function trustedFrame(frame){var url=frameSource(frame);return !!url&&frame.id==='watch-iframe'&&url.origin===playerOrigin&&!url.username&&!url.password;}
     function hit(){
+      var point=protectedPoint(cursorX,cursorY);
+      if(point)return point;
       if(!doc.elementFromPoint)return{el:null,x:cursorX,y:cursorY};
       var el=doc.elementFromPoint(cursorX,cursorY),x=cursorX,y=cursorY;
       if(!el)return{el:null,x:x,y:y};
@@ -1570,6 +1646,10 @@
       if(top){var frame=doc.querySelector&&doc.querySelector('iframe#watch-iframe');if(!trustedFrame(frame)||event.source!==frame.contentWindow||event.origin!=='https://play.saturncdn.net')return;
         if(data.type==='probeReply'&&playerProbe&&playerProbe.frame===frame&&playerProbe.source===event.source&&playerProbe.id===data.id){
           playerProbe.ready=true;
+          if(frame.__saturnPointer!==undefined){
+            frame.style.pointerEvents=frame.__saturnPointer;
+            delete frame.__saturnPointer;
+          }
           handOffPlayback();
           if(win.clearTimeout)win.clearTimeout(playerProbe.timer);
           playerProbe.timer=null;
@@ -1670,10 +1750,10 @@
     events.addEventListener('focus',scheduleFocusCheck,true);
     if(top){
       // Late injection may miss both DOMContentLoaded and the iframe's ready message.
-      if(autoStartUntil){
+      if(autoStartUntil || (win!==win.top && episodePage)){
         var existing=currentPlayer();
         if(trustedFrame(existing))verifyPlayer(existing,true);
-        else tryAutoStart();
+        else if(autoStartUntil)tryAutoStart();
       }
       settingsSync();
       if(siteHost(host))updateAdRules();

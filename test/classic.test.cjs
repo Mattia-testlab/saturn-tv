@@ -13,7 +13,9 @@ function fixture(host='www.animesaturn.net',child=false,options={}){
  doc={body:new El('body'),documentElement:{},activeElement:null,createElement(tag){changes.push(['create',tag]);return new El(tag);},querySelectorAll(){return [];},querySelector(){return null;},addEventListener(k,f){docEvents[k]=f;}};
  const parent={postMessage(data,origin){sent.push({data,origin});}};
  const win={document:doc,Node:El,URL,Promise,innerWidth:1280,innerHeight:720,location:{hostname:host,href:'https://'+host+(options.path||'/'),replace(url){changes.push(['replace',url]);},assign(url){changes.push(['navigate',url]);},reload(){changes.push(['reload']);}},localStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);}},sessionStorage:{getItem(k){return storage.get(k);},setItem(k,v){storage.set(k,v);},removeItem(k){storage.delete(k);}},open(){changes.push(['open']);return 1;},fetch(input){changes.push(['fetch',input]);return Promise.resolve('ok');},setTimeout(){},addEventListener(k,f){events[k]=f;},MouseEvent:function(type,data){this.type=type;Object.assign(this,data);}};
- win.top=child?{}:win;win.parent=parent;if(options.fetch)win.fetch=options.fetch;if(options.observer)win.MutationObserver=options.observer;
+ win.top=child?{}:win;win.parent=parent;
+ if(options.hosted){win.top=parent;parent.__saturnTV={};win.frameElement={id:'saturn-episode-host'};}
+ if(options.fetch)win.fetch=options.fetch;if(options.observer)win.MutationObserver=options.observer;
  if(options.navigation)win.navigation={addEventListener(type,fn){events[type]=fn;}};
  if(options.referrer)doc.referrer=options.referrer;
  if(options.onTimeout)win.setTimeout=options.onTimeout;
@@ -955,4 +957,34 @@ test('OK and pointer seek under a cover without triggering advertising listeners
  video.duration=NaN;
  f.message({type:'click',x:220,y:50});
  assert.equal(video.currentTime,900);
+});
+test('hosted episode uses site keys until the CDN module acknowledges the probe',()=>{
+ const f=fixture(undefined,true,{hosted:true,path:'/anime/a/ep-83'});
+ const frame=new f.El('iframe'),sent=[],origin='https://play.saturncdn.net';
+ frame.id='watch-iframe';frame.setAttribute('src',origin+'/embed/83');
+ frame.contentWindow={postMessage(data,destination){assert.equal(destination,origin);sent.push(data);}};
+ f.doc.querySelector=s=>s==='iframe#watch-iframe'?frame:null;
+ frame.getBoundingClientRect=()=>({left:0,top:0,width:1280,height:400});
+ f.doc.elementFromPoint=()=>frame;
+ f.doc.body.appendChild(frame);
+ f.docEvents.load({target:frame});
+ const id=sent.find(data=>data.type==='probe').id;
+ assert.equal(frame.style.pointerEvents,'none');
+ let prevented=false;
+ f.events.click({type:'click',target:f.doc.body,clientX:256,clientY:359,
+   preventDefault(){prevented=true;},stopImmediatePropagation(){}});
+ assert.equal(prevented,true);
+ assert.equal(sent.at(-1).code,'Digit2');
+ f.key(415);
+ assert.deepEqual(sent.at(-1),{as:'as-watch',type:'key',key:'k',code:'KeyK'});
+ f.key(13);
+ assert.equal(sent.at(-1).code,'Digit5');
+ f.message({type:'probeReply',id},origin,{});
+ f.key(415);
+ assert.equal(sent.at(-1).key,'k');
+ f.message({type:'probeReply',id},origin,frame.contentWindow);
+ f.key(415);
+ assert.equal(sent.at(-1).action,'toggleVideo');
+ assert.equal(frame.style.pointerEvents,'');
+ assert.equal(sent.filter(data=>data.as==='as-watch').length,4);
 });

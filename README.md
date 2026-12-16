@@ -9,6 +9,20 @@ Con le frecce porta il cursore sulla barra del tempo e premi **OK**.
 Per le barre riconosciute Saturn TV imposta il tempo del video direttamente,
 senza inviare un clic alla pagina. **Blu** apre i comandi della puntata.
 
+Se TizenBrew carica il modulo solo sulla pagina principale, il riquadro
+della puntata avvia i comandi anche in assenza di una seconda iniezione.
+Finché il lettore esterno non risponde al modulo, Saturn TV usa i tasti
+previsti dal sito per Play e pausa. Sul Vidstack verificato, OK sulla barra
+seleziona una posizione a passi del 10% fra 0 e 90%. Lo spostamento preciso
+ritorna quando il modulo del lettore risponde. I comandi del sito da soli
+non confermano il minuto effettivo, l'avvio o il salvataggio della puntata.
+
+Per controllare le liste sulla TV apri **Blu → Altro → Strumenti → Stato
+EasyList**. All'avvio e alla ripresa il modulo verifica se sono trascorse
+24 ore dal controllo riuscito. Dopo un errore riprova al primo controllo
+utile passata un'ora. «Filtro integrato attivo» indica che non è disponibile
+una copia della lista. La data indica quando il modulo ha salvato la lista.
+
 La protezione del riquadro richiede che Saturn TV sia già attivo al momento
 della selezione. Non copre una pagina aperta direttamente prima che TizenBrew
 carichi il modulo. I test su Chrome con profilo Samsung simulano il telecomando
