@@ -29,8 +29,13 @@ async function main() {
 async function runSamsungChecks(socket, version) {
   let nextId = 0;
   const pending = new Map();
+  const contexts = new Map();
   socket.addEventListener('message', ({data}) => {
     const message = JSON.parse(data);
+    if(message.method==='Runtime.executionContextCreated'){
+      const {id,auxData}=message.params.context;
+      if(auxData?.isDefault)contexts.set(auxData.frameId,id);
+    }
     const callback = pending.get(message.id);
     if (callback) {
       pending.delete(message.id);
@@ -52,8 +57,9 @@ async function runSamsungChecks(socket, version) {
       socket.send(JSON.stringify({id, method, params}));
     });
   }
+  let contextId;
   async function evaluate(expression) {
-    const data = await command('Runtime.evaluate', {expression, returnByValue:true, awaitPromise:true});
+    const data = await command('Runtime.evaluate', {expression, contextId, returnByValue:true, awaitPromise:true});
     if (data.exceptionDetails) throw new Error(data.exceptionDetails.exception?.description || data.exceptionDetails.text);
     return data.result.value;
   }
@@ -78,6 +84,7 @@ async function runSamsungChecks(socket, version) {
   }
 
   await command('Page.enable');
+  await command('Runtime.enable');
   await command('Emulation.setDeviceMetricsOverride', {width:1920,height:1080,deviceScaleFactor:1,mobile:false});
   await command('Network.setUserAgentOverride', {userAgent});
   await command('Page.addScriptToEvaluateOnNewDocument',{source:
@@ -153,7 +160,18 @@ async function runSamsungChecks(socket, version) {
     await waitFor("document.activeElement?.dataset.saturnAction === 'adShortcut'");
     await evaluate("document.querySelector('[data-saturn-action=nextEpisode]').focus()");
     await remoteKey(13, 'Enter');
-    await waitFor(`location.pathname === '/anime/recovery/ep-72/' && window.__saturnTV.version === ${JSON.stringify(version)}`);
+    await waitFor(`document.getElementById('saturn-episode-host')?.contentWindow?.location.pathname === '/anime/recovery/ep-72/'`);
+    assert.equal(await evaluate(`(() => {
+      const host=document.getElementById('saturn-episode-host');
+      return host.hasAttribute('sandbox') && !/allow-popups|allow-top-navigation/.test(host.sandbox.value);
+    })()`),true);
+    // Evaluate in the episode's own realm so postMessage has the correct sender.
+    const tree=await command('Page.getFrameTree');
+    const episodeFrame=tree.frameTree.childFrames.find(item=>item.frame.url===origin+'/anime/recovery/ep-72/');
+    contextId=contexts.get(episodeFrame.frame.id);
+    assert.ok(contextId);
+    await waitFor(`window.__saturnTV?.version === ${JSON.stringify(version)}`);
+    await waitFor('window.fixturePopupBlocked === true');
     console.log('Telecomando Samsung · Indietro da fullscreen, Blu, OK e puntata successiva');
 
     await waitFor("document.readyState === 'complete'");
@@ -205,6 +223,7 @@ async function runSamsungChecks(socket, version) {
     await waitFor("document.getElementById('small-frame-takeover').style.display==='none' && document.activeElement?.dataset.saturnAction==='adShortcut'");
     console.log('Samsung senza Navigation API · tasti assorbiti, recupero automatico e annuncio con iframe piccolo');
 
+    contextId=undefined;
     const suite = [
       ['/anime/easylist/ep-73/',9],
       ['/anime/test/ep-71/',6],

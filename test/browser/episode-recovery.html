@@ -11,6 +11,10 @@ iframe { border:0; }
 #results { position:relative; z-index:2; pointer-events:none; }
 </style>
 <script>
+// Before the module loads, the episode must already reject new windows.
+if (window !== top && location.pathname.endsWith('/ep-72/')) {
+  window.fixturePopupBlocked = window.open('about:blank', '_blank') === null;
+}
 localStorage.setItem('saturn-ad-domains-v1', JSON.stringify(['fixture-ads.net']));
 localStorage.removeItem('saturn-ad-domains-v1-checked');
 window.fetch = () => Promise.reject(new TypeError('GitHub offline nel banco'));

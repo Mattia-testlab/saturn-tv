@@ -22,6 +22,10 @@ Object.defineProperty(window,'jwplayer',{get(){throw Error('Il modulo non deve c
 <script>
 let plays=0,seek=-1,moves=0;function report(){parent.postMessage({classicTest:1,plays,seek,moves,version:window.__saturnTV.version},'http://127.0.0.1:8766');}
 const video=document.querySelector('video');
+Object.defineProperties(video,{
+ duration:{value:1000},
+ currentTime:{get:()=>seek*1000,set:value=>{seek=value/1000;report();}}
+});
 video.play=()=>{plays++;report();return Promise.resolve();};
 // A click would navigate away. The remote must use the video directly.
 function redirect(){location.replace('http://127.0.0.1:8766/redirect-blank.html');}
@@ -34,7 +38,8 @@ document.getElementById('site-fullscreen').onclick=()=>{
  document.dispatchEvent(new Event('fullscreenchange'));
  parent.postMessage({fixtureFullscreen:active},'http://127.0.0.1:8766');
 };
-document.getElementById('seek').addEventListener(window.PointerEvent?'pointerdown':'mousedown',e=>{if(window.PointerEvent)e.currentTarget.setPointerCapture(e.pointerId);let r=e.currentTarget.getBoundingClientRect();seek=(e.clientX-r.left)/r.width;report();});
+// Any synthetic gesture sent to the timeline would open the advertising page.
+for(const type of ['pointerdown','mousedown','click'])document.getElementById('seek').addEventListener(type,redirect);
 document.addEventListener('mousemove',()=>{moves++;report();});
 window.addEventListener('message',e=>{if(e.origin==='http://127.0.0.1:8766'&&e.source===parent&&e.data.classicTest==='status')report();});report();
 </script></html>

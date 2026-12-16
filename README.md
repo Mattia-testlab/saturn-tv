@@ -1,3 +1,19 @@
+# Saturn TV 0.9.20 — apertura protetta e barra del tempo
+
+Con il filtro attivo, quando scegli una puntata sullo stesso sito, Saturn TV
+la apre in un riquadro a schermo intero che vieta nuove finestre fin dal
+caricamento. Anche il lettore eredita il blocco. Se premi troppo presto e
+il video resta fermo, premi **Play** quando il lettore è pronto.
+
+Con le frecce porta il cursore sulla barra del tempo e premi **OK**.
+Per le barre riconosciute Saturn TV imposta il tempo del video direttamente,
+senza inviare un clic alla pagina. **Blu** apre i comandi della puntata.
+
+La protezione del riquadro richiede che Saturn TV sia già attivo al momento
+della selezione. Non copre una pagina aperta direttamente prima che TizenBrew
+carichi il modulo. I test su Chrome con profilo Samsung simulano il telecomando
+e la ripresa della sessione. Resta da verificare il comportamento sulla TV.
+
 # Saturn TV 0.9.19 — Play senza clic sulla pagina
 
 Con il filtro attivo, usa il tasto **Play/Pausa** del telecomando, **OK**
@@ -75,7 +91,7 @@ secondi, altrimenti il telecomando torna su **Riprova lettore**.
 La selezione di una puntata protegge anche gli eventi che precedono il clic.
 
 Premi **Indietro** per chiudere una copertura o uscire dallo schermo intero.
-Con **Blu** controlla che la barra mostri **0.9.19**. Se il lettore rimane
+Con **Blu** controlla che la barra mostri **0.9.20**. Se il lettore rimane
 bloccato, seleziona **Riprova lettore** nella barra della puntata.
 
 Il banco Samsung verifica anche il ripristino della pagina, una copertura
@@ -339,7 +355,7 @@ L’audio del browser di prova è silenziato; non si dichiara verificato l’asc
 Anche le scorciatoie della barra 0.9.1 hanno avviato il video originale (readyState 4)
 e il suo fullscreen nel banco reale sul Mac. La verifica finale sulla Samsung resta necessaria.
 
-`saturn.js` e `saturn-0.9.19.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
+`saturn.js` e `saturn-0.9.20.js` sono identici. Le vecchie copie 0.6/0.7/0.8/0.9 sul ramo
 aggiornabile sono alias di compatibilità; i tag Git pubblicati restano immutati.
 L’esperimento 0.8.0 è archiviato e non è il player attivo. I file legacy sono
 conservati per consultazione e non rientrano nella suite corrente.

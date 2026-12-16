@@ -54,7 +54,7 @@ test('Back restores the complete quick menu without a custom playback panel',()=
 test('first OK inside the player forwards a pointer click before playback',()=>{
  const f=fixture('play.saturncdn.net',true);assert.equal(f.key(13),true);assert.equal(f.sent[0].data.type,'key');assert.equal(f.sent[0].data.code,13);
 });
-test('trusted click forwards mouse coordinates to the original timeline listener',()=>{
+test('unidentified slider keeps its original mouse controls',()=>{
  const f=fixture('play.saturncdn.net',true),received=[];const target={tagName:'DIV',getAttribute(k){return k==='role'?'slider':null;},focus(options){assert.equal(options.preventScroll,true);},dispatchEvent(e){received.push(e);}};f.doc.elementFromPoint=()=>target;
  f.message({type:'click',x:210,y:50});assert.deepEqual(received.map(e=>e.type),['mousedown','mouseup','click']);assert.ok(received.every(e=>e.clientX===210&&e.clientY===50));
 });
@@ -919,4 +919,40 @@ test('OK on a top-page click catcher over the middle of the iframe never clicks 
  f.key(13);
  assert.equal(ad.style.display,'none');
  assert.equal(sent.at(-1).action,'toggleVideo');
+});
+test('the episode gets a popup-restricted host before loading and reuses it on subsequent selections',()=>{
+ const f=fixture();
+ f.win.HTMLIFrameElement=f.El;
+ const link=new f.El('a');
+ link.setAttribute('href','/anime/series/ep-83');
+ const select=()=>f.events.click({type:'click',target:link,preventDefault(){},stopImmediatePropagation(){}});
+ select();
+ select();
+ const frames=f.doc.body.children.filter(el=>el.id==='saturn-episode-host');
+ assert.equal(frames.length,1);
+ assert.equal(frames[0].src,'https://www.animesaturn.net/anime/series/ep-83');
+ assert.ok(frames[0].hasAttribute('sandbox'));
+ assert.doesNotMatch(frames[0].getAttribute('sandbox'),/allow-popups|allow-top-navigation/);
+ assert.equal(f.changes.some(([type])=>type==='navigate'),false);
+});
+test('OK and pointer seek under a cover without triggering advertising listeners',()=>{
+ const f=fixture('play.saturncdn.net',true);
+ const track={closest:selector=>selector.includes('media-time-slider')?track:null,
+  getBoundingClientRect:()=>({left:20,width:800,height:40})};
+ const cover={closest:()=>null,dispatchEvent:()=>assert.fail('unexpected click')};
+ const video={duration:1200,currentTime:0};
+ f.doc.elementFromPoint=()=>cover;
+ f.doc.elementsFromPoint=()=>[cover,track];
+ f.doc.querySelector=selector=>selector==='video'?video:null;
+ f.message({type:'click',x:220,y:50});
+ assert.equal(video.currentTime,300);
+ for(const type of ['pointerdown','mousedown','mouseup','click']){
+  let stopped=false;
+  f.events[type]({type,target:cover,clientX:620,clientY:50,preventDefault(){},stopImmediatePropagation(){stopped=true;}});
+  assert.equal(stopped,true);
+  assert.equal(video.currentTime,type==='click'?900:300);
+ }
+ video.duration=NaN;
+ f.message({type:'click',x:220,y:50});
+ assert.equal(video.currentTime,900);
 });
